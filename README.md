@@ -1,12 +1,14 @@
 # Ramadan Coming
 
-A **93-second, dialogue-free miniature film** and **interactive WebGL 2 riverside village** set in Bangladesh.
+A **lightweight, interactive WebGL 2 riverside village** set in Bangladesh — originally paired with a 93-second dialogue-free miniature film.
 
 Lights come on around a pond before Fajr. A pot of rice steams on the veranda as a family gathers for sehri. At sunset, a boy saves his father a place at iftar and listens for his boat.
 
-| Format | Shots | Frames | Frame Rate | Exports | Interactive Player |
-|---|---|---|---|---|---|
-| 16:9 Landscape | 20 | 2,232 | 24 fps | `1280×720` master · `960×540` web | WebGL 2 + static fallback |
+**Live demo:** [https://hasanhafizurrahman.github.io/ramadan-coming/](https://hasanhafizurrahman.github.io/ramadan-coming/)
+
+| Mode | Graphics Default | Quality Options | Size (`dist/`) | Deployment |
+|---|---|---|---|---|
+| Interactive WebGL 2 + static fallback | **High** (Original) | High · Medium · Low | ~42.8 MB *(no video)* | GitHub Pages CI/CD |
 
 Both the film and the explorable village share the **same geometry, shaders, and animation clock**. See [src/story.md](src/story.md) for the full shot list and recording cues.
 
@@ -97,9 +99,6 @@ The **film clock** starts at `0.00s`. The **village clock** starts at `5.00s` an
 
 ## Controls & Modes
 
-- **Watch film** — Plays the full 16:9 frame on every screen. Tap to show controls; rotate a phone sideways for a larger view.
-- **Explore scene** — Pauses the film and enters the interactive village. **Resume film** returns to the exact same moment.
-- **Live tour** *(WebGL 2)* — Follows the film camera using the soundtrack as the clock. Drag at any time to take manual control, then tap the camera button again to resume following the story.
 - **Explore 3D** —
   - Drag to orbit
   - Pinch or scroll to zoom
@@ -107,6 +106,8 @@ The **film clock** starts at `0.00s`. The **village clock** starts at `5.00s` an
   - Double-tap to return to the wide view
   - Choose any of **12 places and moments** (tap again to replay)
   - Four luminous rings in the wide view jump directly to the **veranda**, **pond**, **bazar**, and **jetty**
+- **Graphics quality switcher (`High` / `Medium` / `Low`)** — Starts at original **High** quality. If you experience lag or slow loading, switch to **Medium** (balanced) or **Low** (smooth) from the top-bar menu, the loading panel, or the dismissible lag tip. Your choice is saved in `localStorage`.
+- **Lantern-lit loading bar** — Streams `island.dat` with live percentage, MB progress, 4 milestones (`Shaders` · `Village` · `Details` · `Lanterns`), and rotating story notes while shaders compile in parallel.
 - **Fallback mode** — Devices without WebGL 2 or decompression support receive pre-rendered views with zoom and pan (narrow-screen stills live in `dist/portrait/`).
 
 ### Keyboard Shortcuts
@@ -252,12 +253,18 @@ sha256sum -c SHA256SUMS.txt
 
 ---
 
-## Publishing
+## Publishing & CI/CD
+
+This repository deploys `dist/` automatically to **GitHub Pages** via [deploy-pages.yml](.github/workflows/deploy-pages.yml) on every push to `main` (and supports manual runs via `workflow_dispatch`):
+
+1. **CI checks** — Verifies `dist/miniature.mjs` matches `src/player-build.mjs --check`, runs `node src/visibility-test.mjs`, and checks required assets (`dist/index.html`, `dist/miniature.mjs`, `dist/island.dat`, `dist/.nojekyll`).
+2. **CD deploy** — Uploads `dist/` as a Pages artifact and publishes it to `https://hasanhafizurrahman.github.io/ramadan-coming/`.
+
+> **One-time setup:** In GitHub, open **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
 
 - **Publish only the contents of `dist/`**, preserving relative paths.
-- Use a static host that serves `.mjs` with a JavaScript MIME type and supports **HTTP byte ranges** for MP4 seeking.
-- Keep `inputs/` private — the web player uses only the finished mix and eight environmental loops.
-- Before shipping a new visual cut, bump the matching `?v=` query strings in `dist/index.html` together so returning viewers receive synchronized assets, orbit images, and video.
+- Keep `inputs/` private — the web player uses only the eight environmental loops.
+- Before shipping a new visual cut, bump the matching `?v=` query strings in `dist/index.html` together so returning viewers receive synchronized assets and orbit images.
 
 ---
 

@@ -43,21 +43,27 @@ export function sceneBatches(bin){
  const [,n,count,coarse]=new Uint32Array(bin,0,4);
  const v=new Int16Array(bin,16,10*n),ix=new Uint32Array(bin,16+n*20,count);
  const spans=[];
+ const inv=1/780;
  for(let k=0;k<count;){
-  const g=(v[10*ix[k]+3]>>>8)&255;
+  const first=10*ix[k];
+  const gMask=v[first+3]&65280;
+  const g=gMask>>>8;
   const limit=Math.min(k+(g?18000:864),k<coarse?coarse:count);
-  let x0=99,y0=99,z0=99,x1=-99,y1=-99,z1=-99,i=k;
+  let x0=v[first],y0=v[first+1],z0=v[first+2];
+  let x1=x0,y1=y0,z1=z0;
+  let i=k+1;
   for(;i<limit;i++){
    const l=10*ix[i];
-   if(((v[l+3]>>>8)&255)!==g)break;
-   const x=v[l]/780,y=v[l+1]/780,z=v[l+2]/780;
-   x0=Math.min(x0,x);x1=Math.max(x1,x);
-   y0=Math.min(y0,y);y1=Math.max(y1,y);
-   z0=Math.min(z0,z);z1=Math.max(z1,z);
+   if((v[l+3]&65280)!==gMask)break;
+   const x=v[l],y=v[l+1],z=v[l+2];
+   if(x<x0)x0=x;else if(x>x1)x1=x;
+   if(y<y0)y0=y;else if(y>y1)y1=y;
+   if(z<z0)z0=z;else if(z>z1)z1=z;
   }
   const pad=margin(g);
-  spans.push({end:i,live:lifetime(g),x:(x0+x1)*.5,y:(y0+y1)*.5,z:(z0+z1)*.5,
-   dx:(x1-x0)*.5+pad,dy:(y1-y0)*.5+pad,dz:(z1-z0)*.5+pad});
+  const hx=(x1-x0)*0.5*inv,hy=(y1-y0)*0.5*inv,hz=(z1-z0)*0.5*inv;
+  spans.push({end:i,live:lifetime(g),x:(x0+x1)*0.5*inv,y:(y0+y1)*0.5*inv,z:(z0+z1)*0.5*inv,
+   dx:hx+pad,dy:hy+pad,dz:hz+pad});
   k=i;
  }
  return (camera,limit,mirror,draw)=>{

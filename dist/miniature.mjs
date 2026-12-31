@@ -404,105 +404,6 @@ function soundscape(first,make,raf,cancel,failed){
 return {locationTrack,soundscape};
 })();
 
-// transport.mjs
-const module_transport=(()=>{
-// Progressive playback for the opening. A host can deliver the entire MP4
-// without supporting byte ranges. Seek within a local Blob in that case.
-function createTransport(video,{duration,progress,loading,blocked,failed}){
- const local=new Map();
- let file='',target=null,playing=false,request=null,localFile=false;
- const time=()=>target??video.currentTime;
- const running=()=>target===null?!video.paused:playing;
- const update=()=>progress(time());
- const inRange=t=>{
-  for(let i=0;i<video.seekable.length;i++){
-   if(video.seekable.start(i)<=t&&video.seekable.end(i)+.001>=t)return true;
-  }
-  return false;
- };
- function play(){
-  video.play().catch(e=>{
-   if(e.name!=='AbortError'&&playing){playing=false;blocked();}
-  });
- }
- function attach(){
-  localFile=local.has(file);
-  video.preload='auto';
-  video.src=local.get(file)??file;
-  video.load();
-  if(playing)play();
- }
- function cancel(){
-  request?.abort();request=null;
- }
- async function buffered(){
-  if(request)return;
-  const job=request=new AbortController();
-  video.pause();
-  loading();
-  try{
-   const response=await fetch(file,{signal:job.signal});
-   if(!response.ok)throw Error('Film unavailable');
-   const blob=await response.blob();
-   if(job!==request)return;
-   if(!blob.size)throw Error('Empty film');
-   local.set(file,URL.createObjectURL(blob.slice(0,blob.size,'video/mp4')));
-   request=null;
-   attach();
-  }catch(err){
-   if(job!==request)return;
-   request=null;target=null;playing=false;
-   update();failed();
-  }
- }
- function position(){
-  if(target===null||request||!video.readyState)return;
-  const t=target;
-  if(Math.abs(video.currentTime-t)<.025){
-   target=null;update();return;
-  }
-  if(!localFile&&t>0&&!inRange(t)){buffered();return;}
-  video.currentTime=t;
-  // Some media servers advertise a range but clamp seeks to zero.
-  if(!localFile&&Math.abs(video.currentTime-t)>.1){buffered();return;}
-  target=null;update();
- }
- function select(next,t,run){
-  const changed=next!==file||!!video.error;
-  playing=run;
-  target=Math.min(duration,Math.max(t,0));
-  update();
-  if(changed){
-   cancel();file=next;
-   if(target>0&&!local.has(next))buffered();
-   else attach();
-  }else if(!request){
-   position();
-   if(!request&&playing&&video.paused)play();
-   if(!playing&&!video.paused)video.pause();
-  }
- }
- function pause(){playing=false;video.pause();}
- function dispose(){
-  cancel();
-  for(const url of local.values())URL.revokeObjectURL(url);
-  local.clear();
- }
- video.addEventListener('loadedmetadata',position);
- video.addEventListener('timeupdate',update);
- video.addEventListener('error',()=>{
-  if(request||!video.error)return;
-  if(localFile){
-   URL.revokeObjectURL(local.get(file));local.delete(file);
-   localFile=false;
-  }
-  playing=false;target=null;failed();
- });
- return {select,time,running,pause,dispose,seek:t=>select(file,t,running())};
-}
-return {createTransport};
-})();
-
 // travel.mjs
 const module_travel=(()=>{
 // Use the same position, bearing, gate and lens conventions as the film.
@@ -568,98 +469,6 @@ function travel(from,to,overview,close=false,fromId=-1,toId=-1){
 return {travel};
 })();
 
-// visits.mjs
-const module_visits=(()=>{
-const {cutIn}=module_view;
-const {asset}=module_assets;
-// If a phone has no WebGL 2, reuse the camera rides in its existing film.
-// A separate silent video element keeps the actual film bookmark untouched.
-// Each selection owns a revision so a late seek cannot paint another visit.
-const visits=[
- [80.25,86.449],[cutIn+.04,16.92],[17.01,22.16],[23.82,26.84],[37,40.46],
- [40.5,43.96],[44,52.92],[86.5,92.23],[53,56.45],[46.38,50.97],[59.04,73.956],[26.82,28.89]
-].map(([a,b])=>[a-cutIn,b-cutIn]);
-function visitsPlayer(video,raf,cancel){
- let revision=0,frame=0,pending=null;
- const cache=new Map();
- function stop(){
-   revision++;
-   if(pending){pending.abort();pending=null;}
-   if(frame)cancel(frame);frame=0;
-   video.onloadedmetadata=video.onplaying=video.onseeked=video.onerror=null;
-   video.pause();video.classList.remove('show');
- }
- function begin(index){
-  stop();
-  const [start,end]=visits[index],id=revision,url=asset('./film.mp4');
-  video.muted=true;
-  const current=()=>id===revision;
-  let ready=false,local=cache.has(url),seen=false;
-  function play(){video.play().catch(error=>{if(current()&&error.name!=='AbortError')stop();});}
-  // Some static hosts ignore byte ranges. If direct seeking stalls or is
-  // clamped, switch to a single local copy of the film.
-  async function buffered(){
-    if(!current()||pending||local)return;
-    ready=false;video.pause();
-    const job=pending=new AbortController();
-    try{
-      const response=await fetch(url,{signal:job.signal});
-      if(!response.ok)throw Error('Scene unavailable');
-      const blob=await response.blob();
-      if(!current()||job!==pending)return;
-      if(!blob.size)throw Error('Empty scene');
-      cache.set(url,URL.createObjectURL(blob.slice(0,blob.size,'video/mp4')));
-      pending=null;local=true;
-      attach();
-    }catch(error){if(current())stop();}
-  }
-  function tick(){
-   if(!current())return;
-   const t=video.currentTime;
-   if(ready&&!video.seeking&&t>=start-.046&&t<end+.1&&video.readyState>=2){
-      if(!seen){video.classList.add('show');seen=true;}
-    }
-    if(ready&&!seen&&!local&&video.readyState>=2&&!video.seeking&&t<start-.25)buffered();
-   if(ready&&t>=end-.056){
-     video.pause();frame=0;
-     if(t>=end)video.currentTime=end-.084;
-     return;
-   }
-   frame=raf(tick);
-  }
-  function seek(){
-    if(current()){
-     if(video.seekable&&!local&&start>.1){
-       let reachable=false;
-       for(let i=0;i<video.seekable.length;i++)if(video.seekable.start(i)<=start&&video.seekable.end(i)>=start)reachable=true;
-       if(!reachable){buffered();return;}
-     }
-     video.currentTime=start;
-     if(Math.abs(video.currentTime-start)>.1&&!local){buffered();return;}
-     ready=true;
-    }
-  }
-  function attach(){
-    const source=cache.get(url)??url;
-    if(video.getAttribute('src')!==source){video.src=source;video.load();}
-    video.playbackRate=index===9?.78:1;
-    if(video.readyState>0)seek();else video.onloadedmetadata=seek;
-    video.onerror=()=>{if(current()&&video.error)stop();};
-    if(!pending)play();
-  }
-  attach();
-  frame=raf(tick);
- }
- function dispose(){
-   stop();
-   for(const url of cache.values())URL.revokeObjectURL(url);
-   cache.clear();
- }
- return {begin,stop,dispose};
-}
-return {visits,visitsPlayer};
-})();
-
 // visibility.mjs
 const module_visibility=(()=>{
 // Keep the artist's draw order and the original 20 byte vertex stream.
@@ -707,21 +516,27 @@ function sceneBatches(bin){
  const [,n,count,coarse]=new Uint32Array(bin,0,4);
  const v=new Int16Array(bin,16,10*n),ix=new Uint32Array(bin,16+n*20,count);
  const spans=[];
+ const inv=1/780;
  for(let k=0;k<count;){
-  const g=(v[10*ix[k]+3]>>>8)&255;
+  const first=10*ix[k];
+  const gMask=v[first+3]&65280;
+  const g=gMask>>>8;
   const limit=Math.min(k+(g?18000:864),k<coarse?coarse:count);
-  let x0=99,y0=99,z0=99,x1=-99,y1=-99,z1=-99,i=k;
+  let x0=v[first],y0=v[first+1],z0=v[first+2];
+  let x1=x0,y1=y0,z1=z0;
+  let i=k+1;
   for(;i<limit;i++){
    const l=10*ix[i];
-   if(((v[l+3]>>>8)&255)!==g)break;
-   const x=v[l]/780,y=v[l+1]/780,z=v[l+2]/780;
-   x0=Math.min(x0,x);x1=Math.max(x1,x);
-   y0=Math.min(y0,y);y1=Math.max(y1,y);
-   z0=Math.min(z0,z);z1=Math.max(z1,z);
+   if((v[l+3]&65280)!==gMask)break;
+   const x=v[l],y=v[l+1],z=v[l+2];
+   if(x<x0)x0=x;else if(x>x1)x1=x;
+   if(y<y0)y0=y;else if(y>y1)y1=y;
+   if(z<z0)z0=z;else if(z>z1)z1=z;
   }
   const pad=margin(g);
-  spans.push({end:i,live:lifetime(g),x:(x0+x1)*.5,y:(y0+y1)*.5,z:(z0+z1)*.5,
-   dx:(x1-x0)*.5+pad,dy:(y1-y0)*.5+pad,dz:(z1-z0)*.5+pad});
+  const hx=(x1-x0)*0.5*inv,hy=(y1-y0)*0.5*inv,hz=(z1-z0)*0.5*inv;
+  spans.push({end:i,live:lifetime(g),x:(x0+x1)*0.5*inv,y:(y0+y1)*0.5*inv,z:(z0+z1)*0.5*inv,
+   dx:hx+pad,dy:hy+pad,dz:hz+pad});
   k=i;
  }
  return (camera,limit,mirror,draw)=>{
@@ -1426,29 +1241,61 @@ const {sceneBatches}=module_visibility;
 const {pose}=module_rig;
 const {uniforms,weather}=module_view;
 // A single indexed mesh shares the native film's attribute layout, camera and GLSL.
+const yieldPaint=()=>new Promise(r=>setTimeout(r,0));
 async function resource(path){
  const r=await fetch(new URL(asset(path),import.meta.url));
  if(!r.ok)throw Error(path+' unavailable');
  return r;
 }
-async function openMesh(){
+async function openMesh(emit){
  const r=await resource('island.dat');
- // Avoid keeping a second copy of the compressed mesh on mobile.
- if(r.body && typeof DecompressionStream!=='undefined' && !r.headers.get('content-encoding')){
-  return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+ const rawTotal=+(r.headers.get('content-length')||0);
+ const encoded=!!r.headers.get('content-encoding');
+ // Stream straight into DecompressionStream so mobile never holds two copies,
+ // while reporting exact download progress to the loading bar.
+ if(r.body && typeof DecompressionStream!=='undefined' && !encoded){
+  const reader=r.body.getReader();
+  let loaded=0,lastTick=0;
+  const metered=new ReadableStream({
+   async pull(controller){
+    const {done,value}=await reader.read();
+    if(done){
+     emit({stage:'decompress',progress:0.70,loaded,total:rawTotal||loaded,label:'Unfolding riverbanks & rooftops…'});
+     controller.close();
+     return;
+    }
+    loaded+=value.byteLength;
+    const now=typeof performance!=='undefined'?performance.now():Date.now();
+    if(now-lastTick>60||(rawTotal&&loaded>=rawTotal)){
+     lastTick=now;
+     const frac=rawTotal?Math.min(1,loaded/rawTotal):Math.min(0.95,loaded/25000000);
+     emit({stage:'download',progress:0.08+frac*0.60,loaded,total:rawTotal,label:'Gathering the miniature village…'});
+    }
+    controller.enqueue(value);
+   },
+   cancel(reason){return reader.cancel(reason);}
+  });
+  return new Response(metered.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
  }
  const data=await r.arrayBuffer();
+ emit({stage:'decompress',progress:0.72,loaded:data.byteLength,total:rawTotal||data.byteLength,label:'Unfolding riverbanks & rooftops…'});
  if(new DataView(data).getUint16(0,true)!==0x8b1f)return data;
  return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
-async function openWorld(canvas){
- const g=canvas.getContext('webgl2',{antialias:false,alpha:false,preserveDrawingBuffer:true,depth:true,powerPreference:'high-performance'});
+const PRESETS={
+ high:{budgetDesktop:2520000,budgetSmall:1200000,dprScale:1.2,dprCap:2.15,coarseDrag:false,alwaysCoarse:false,moveDelta:0.4,reflDrag:0.065,reflIdle:0.065,reflSmall:0.125,reflMoveGap:0},
+ medium:{budgetDesktop:1350000,budgetSmall:800000,dprScale:1.0,dprCap:1.5,coarseDrag:true,alwaysCoarse:false,moveDelta:1.2,reflDrag:0.16,reflIdle:0.10,reflSmall:0.18,reflMoveGap:0.06},
+ low:{budgetDesktop:780000,budgetSmall:520000,dprScale:1.0,dprCap:1.0,coarseDrag:true,alwaysCoarse:true,moveDelta:2.5,reflDrag:0.28,reflIdle:0.18,reflSmall:0.28,reflMoveGap:0.14}
+};
+async function openWorld(canvas,onProgress,initialQuality='high'){
+ const emit=info=>{if(onProgress)try{onProgress(info);}catch{}};
+ let quality=PRESETS[initialQuality]?initialQuality:'high';
+ let preset=PRESETS[quality];
+ emit({stage:'shaders',progress:0.03,loaded:0,total:0,label:'Preparing moonlight shaders…'});
+ const g=canvas.getContext('webgl2',{antialias:false,alpha:false,preserveDrawingBuffer:false,depth:true,powerPreference:'high-performance'});
  if(!g)throw Error('WebGL 2 unavailable');
  const shaders=['base.glsl','land.vert','land.frag','sky.frag','post.frag','quad.vert','river.vert','river.frag'];
- const [bin,...s]=await Promise.all([openMesh(),...shaders.map(async p=>(await resource(p)).text())]);
- const [magic,n,count,coarse]=new Uint32Array(bin,0,4);
- if(magic!==0x4e4f4449||bin.byteLength!==16+20*n+count*4)throw Error('Incomplete model');
- const program=(a,b)=>{
+ const program=(s,a,b)=>{
   const obj=g.createProgram();
   for(let i of [a,b]){
    const sh=g.createShader(i===a?g.VERTEX_SHADER:g.FRAGMENT_SHADER);
@@ -1460,8 +1307,25 @@ async function openWorld(canvas){
   if(!g.getProgramParameter(obj,g.LINK_STATUS))throw Error(g.getProgramInfoLog(obj));
   return {obj,rig:a===1?g.getUniformLocation(obj,'rig[0]'):null,arr:g.getUniformLocation(obj,'a[0]'),size:g.getUniformLocation(obj,'size')};
  };
- const land=program(1,2),sky=program(5,3),post=program(5,4),water=program(6,7);
+ // Fetch and compile shaders immediately while island.dat streams in parallel.
+ const shaderWork=Promise.all(shaders.map(async p=>(await resource(p)).text())).then(s=>{
+  emit({stage:'shaders',progress:0.08,loaded:0,total:0,label:'Gathering the miniature village…'});
+  return {
+   land:program(s,1,2),
+   sky:program(s,5,3),
+   post:program(s,5,4),
+   water:program(s,6,7)
+  };
+ });
+ const meshWork=openMesh(emit);
+ const [{land,sky,post,water},bin]=await Promise.all([shaderWork,meshWork]);
+ const [magic,n,count,coarse]=new Uint32Array(bin,0,4);
+ if(magic!==0x4e4f4449||bin.byteLength!==16+20*n+count*4)throw Error('Incomplete model');
+ emit({stage:'batches',progress:0.84,loaded:0,total:0,label:'Arranging lanterns, boats & trees…'});
+ await yieldPaint();
  const visible=sceneBatches(bin);
+ emit({stage:'upload',progress:0.93,loaded:0,total:0,label:'Lighting the first lamps…'});
+ await yieldPaint();
  const mesh=g.createVertexArray();g.bindVertexArray(mesh);
  const verts=g.createBuffer(),indices=g.createBuffer();
  g.bindBuffer(g.ARRAY_BUFFER,verts);g.bufferData(g.ARRAY_BUFFER,new Uint8Array(bin,16,n*20),g.STATIC_DRAW);
@@ -1504,7 +1368,8 @@ async function openWorld(canvas){
  const software=debug&&/swiftshader|llvmpipe|software/i.test(g.getParameter(debug.UNMASKED_RENDERER_WEBGL));
  const resize=()=>{
   let w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight;
-  const d=Math.min(Math.sqrt((small?1200000:2520000)/(w*h))*speed,Math.min(2.15,devicePixelRatio*1.2));
+  const budget=small?preset.budgetSmall:preset.budgetDesktop;
+  const d=Math.min(Math.sqrt(budget/(w*h))*speed,Math.min(preset.dprCap,(devicePixelRatio||1)*preset.dprScale));
   W=canvas.width=Math.max(1,Math.round(w*d));H=canvas.height=Math.max(1,Math.round(h*d));
   scene.set(W,H);river.set(Math.max(2,W>>1),Math.max(2,H>>1));lastReflection=-100;
  };
@@ -1529,18 +1394,25 @@ async function openWorld(canvas){
    visible(data,n,flipped,(length,offset)=>g.drawElements(g.TRIANGLES,length,g.UNSIGNED_INT,offset*4));
    g.bindVertexArray(null);
   };
-  const move=prev.length===0||view.some((x,i)=>Math.abs(prev[i]-x)>.4);
-  if(move||motion-lastReflection>(small?.125:.065)||lastReflection>motion){
+  const move=prev.length===0||view.some((x,i)=>Math.abs(prev[i]-x)>preset.moveDelta);
+  const reflGap=small?preset.reflSmall:(dragging?preset.reflDrag:preset.reflIdle);
+  if(prev.length===0||(move&&motion-lastReflection>=preset.reflMoveGap)||motion-lastReflection>reflGap||lastReflection>motion){
    river.start();draw(coarse,true);lastReflection=motion;prev=[...view];
   }
   scene.start();g.disable(g.DEPTH_TEST);use(sky);g.drawArrays(g.TRIANGLES,0,3);
-  draw((dragging&&small)||software?coarse:count);
+  const useCoarse=preset.alwaysCoarse||software||(dragging&&(small||preset.coarseDrag));
+  draw(useCoarse?coarse:count);
   river.sample();use(water);g.drawArrays(g.TRIANGLES,0,6);
   g.bindFramebuffer(g.FRAMEBUFFER,null);g.viewport(0,0,W,H);
   g.disable(g.DEPTH_TEST);scene.sample();use(post);g.drawArrays(g.TRIANGLES,0,3);
   if(frames++===0&&g.getError()!==g.NO_ERROR)throw Error('Driver error');
  };
- return {render,software,resize:()=>{dirty=true;},reduce:()=>{if(speed>.68){speed*=.78;dirty=true;}},dispose(){
+ const setQuality=next=>{
+  if(!PRESETS[next])return;
+  quality=next;preset=PRESETS[next];speed=software?.68:1;prev=[];lastReflection=-100;dirty=true;
+ };
+ emit({stage:'ready',progress:1,loaded:0,total:0,label:'Village ready'});
+ return {render,software,setQuality,getQuality:()=>quality,resize:()=>{dirty=true;},reduce:()=>{if(quality!=='high'&&speed>.62){speed=Math.max(.62,speed*.82);dirty=true;}},dispose(){
    obs.disconnect();scene.clear();river.clear();
    for(const p of [land,sky,post,water])g.deleteProgram(p.obj);
    g.deleteBuffer(verts);g.deleteBuffer(indices);g.deleteVertexArray(mesh);
@@ -1598,20 +1470,18 @@ const module_studio=(()=>{
 const {asset}=module_assets;
 const {projectPlaces,previewCamera,landmarks}=module_places;
 const {soundscape,locationTrack}=module_ambience;
-const {createTransport}=module_transport;
 const {travel}=module_travel;
-const {visitsPlayer}=module_visits;
 const {openWorld}=module_river;
-const {home,view,duration,cutIn,runTime}=module_view;
+const {home,view,duration,cutIn}=module_view;
 const {upright}=module_portrait;
 const {chapters,phaseForFilm,focusPose}=module_chapters;
-const $=id=>document.getElementById(id), body=document.body,stage=$('stage'),movie=$('movie'),slider=$('seek'),bed=$('ambience');
+const $=id=>document.getElementById(id), body=document.body,stage=$('stage'),bed=$('ambience');
 const clamp=(x,l,h)=>Math.min(h,Math.max(l,x));
 const icon=(btn,id,label)=>{btn.querySelector('use').setAttribute('href','#'+id);btn.setAttribute('aria-label',label);btn.title=label;};
 const phases=chapters.map(c=>[c.name,c.time]);
 const evening=chapters[0].time;
 let sceneStart=0,playMoment=false,ride=null;
-const visits=visitsPlayer($('visit'),f=>requestAnimationFrame(f),id=>cancelAnimationFrame(id));
+const visits={begin:()=>{},stop:()=>{},dispose:()=>{}};
 function release(){
  freeOrbit();
  if(ride){
@@ -1648,32 +1518,18 @@ function notify(text,ms=2800){
  clearTimeout(noteTimer);$('note').textContent=text;
  if(text&&ms>0)noteTimer=setTimeout(()=>notify(''),ms);
 }
-const transport=createTransport(movie,{
- duration:runTime,
- progress(t){
-  $('clock').textContent=clockLabel(t);
-  slider.value=t;
-  slider.setAttribute('aria-valuetext',Math.floor(t)+' seconds');
-  slider.style.setProperty('--fill',(100*t/runTime)+'%');
- },
- loading:()=>{if(mode==='film'||following)notify('Loading film…',0);},
- blocked:()=>{if(following){freeOrbit();notify('Press Live tour to try again.');}else if(mode==='film'){playback();notify('Press play to start the film.');}},
- failed:()=>{if(following){freeOrbit();notify('The tour could not load. You can still orbit the village.');}else if(mode==='film'){playback();notify('Film could not load. Check your connection and press play.',0);}}
-});
+const transport={
+ select:()=>{},time:()=>0,running:()=>false,pause:()=>{},dispose:()=>{},seek:()=>{}
+};
 // The slider, native video and accessible clock use elapsed film seconds.
 // Only the live scene, bookmarks and chapters use the village clock.
 const player={...transport,
  time:()=>transport.time()+cutIn,
  select:(url,t,run)=>transport.select(url,Math.max(0,t-cutIn),run)
 };
-function playback(){
- body.classList.toggle('paused',!player.running());
- if(!player.running()){clearTimeout(timer);body.classList.remove('quiet');icon($('toggle'),'play','Play');}
- else {icon($('toggle'),'pause','Pause');chrome();}
-}
+function playback(){}
 function chrome(){
  body.classList.remove('quiet');clearTimeout(timer);
- if(mode==='film'&&player.running())timer=setTimeout(()=>{if(mode==='film'&&player.running())body.classList.add('quiet');},2300);
 }
 const ambience=soundscape(bed,()=>document.createElement('audio'),
  f=>requestAnimationFrame(f),id=>cancelAnimationFrame(id),()=>{
@@ -1681,9 +1537,8 @@ const ambience=soundscape(bed,()=>document.createElement('audio'),
  notify('Tap the sound button to try again.');
 });
 function audio(){
- movie.muted=muted;
  icon($('volume'),muted?'mute':'sound',muted?'Turn sound on':'Mute sound');
- if(muted||following||mode==='film'||document.hidden)ambience.stop();
+ if(muted||following||document.hidden)ambience.stop();
  else ambience.play(locationTrack(mode,phase,hasBookmark&&!playMoment?at:null));
 }
 // A marker belongs to the model and moves with the orbit. Only mount its
@@ -1764,20 +1619,12 @@ function freeOrbit(){
  player.pause();tourState(false);
  at=Math.max(0,Math.min(duration-1/24,player.time()));
  hasBookmark=at>cutIn&&at<duration;
- $('returnLabel').textContent=hasBookmark?'Resume film':'Watch film';
+ const toFilm=$('returnLabel');if(toFilm)toFilm.textContent=hasBookmark?'Resume film':'Watch film';
  phase=phaseForFilm(at);playMoment=false;focused=false;goal=cam.slice();pausedAt=elapsed;
  mark();audio();schedule();
 }
-follow.onclick=()=>{
- if(mode!=='explore'||!world||failed)return;
- if(following){freeOrbit();return;}
- const start=playMoment?excerpts[phase][0]:hasBookmark&&player.time()<duration-.1?player.time():cutIn;
- release();clearPlaces();
- tourState(true);playMoment=false;focused=false;$('returnLabel').textContent='Film view';
- if(!choice)muted=false;
- audio();player.select(asset('./film.mp4'),start,true);
- schedule();
-};
+follow.hidden=true;
+follow.onclick=()=>{};
 function tourStep(){
  at=clamp(player.time(),0,duration-1/24);
  const next=phaseForFilm(at);
@@ -1790,7 +1637,7 @@ function change(to){
  if(to!=='film'){player.pause();body.classList.remove('quiet');}
  body.dataset.mode=mode=to;
  stage.tabIndex=to==='film'?-1:0;
- $('centerPlay').tabIndex=to==='film'?0:-1;
+ if($('centerPlay'))$('centerPlay').tabIndex=to==='film'?0:-1;
  pointers.clear();audio();chrome();notify('');
 }
 function goHome(){
@@ -1868,19 +1715,121 @@ function preview(){
  flatMap();
  $('turn').style.transform='translate('+px+'px,'+py+'px) scale('+flatZoom+')';
 }
+const loader=$('loader'),loaderFill=$('loaderFill'),loaderBar=$('loaderBar'),loaderPct=$('loaderPct'),loaderStage=$('loaderStage'),loaderBytes=$('loaderBytes'),loaderTip=$('loaderTip'),exploreText=$('exploreText');
+const stageOrder=['shaders','download','decompress','batches','upload','ready'];
+const stageTips=[
+ 'Lights come on around the pond before Fajr…',
+ 'Tip · Tap any glowing ring in the wide view to step closer.',
+ 'Follow the turquoise enamel cup from sehri to iftar.',
+ 'By the jetty, listen for the boatman’s two knocks and the reply.',
+ 'Drag to orbit, scroll to zoom, Shift-drag to drift across the river.',
+ 'Every roof, boat, rice grain, and lantern is sculpted in real-time code.'
+];
+let tipIndex=0,tipTimer=0,loadMax=0;
+function startTips(){
+ if(tipTimer||!loaderTip)return;
+ tipTimer=setInterval(()=>{
+  if(!loader||loader.classList.contains('done'))return stopTips();
+  tipIndex=(tipIndex+1)%stageTips.length;
+  loaderTip.classList.add('fade');
+  setTimeout(()=>{if(loaderTip){loaderTip.textContent=stageTips[tipIndex];loaderTip.classList.remove('fade');}},280);
+ },3400);
+}
+function stopTips(){if(tipTimer){clearInterval(tipTimer);tipTimer=0;}}
+function updateLoader(info){
+ if(!loader)return;
+ const pct=Math.max(loadMax,Math.round(clamp(info.progress||0,0,1)*100));
+ loadMax=pct;
+ if(loaderFill)loaderFill.style.width=pct+'%';
+ if(loaderBar)loaderBar.setAttribute('aria-valuenow',String(pct));
+ if(loaderPct)loaderPct.textContent=pct+'%';
+ if(loaderStage&&info.label)loaderStage.textContent=info.label;
+ if(exploreText&&!ready&&!failed)exploreText.textContent=pct>0&&pct<100?'Loading '+pct+'%':'Explore 3D';
+ if(loaderBytes){
+  if(info.stage==='download'&&info.loaded>0){
+   const mb=b=>(b/1048576).toFixed(1);
+   loaderBytes.textContent=info.total>0?mb(info.loaded)+' / '+mb(info.total)+' MB':mb(info.loaded)+' MB';
+  }else if(info.stage==='decompress'||info.stage==='batches'||info.stage==='upload'){
+   loaderBytes.textContent='Almost there';
+  }else loaderBytes.textContent='';
+ }
+ const idx=stageOrder.indexOf(info.stage);
+ const activeStep=info.stage==='shaders'?0:info.stage==='download'||info.stage==='decompress'?1:info.stage==='batches'?2:info.stage==='upload'?3:4;
+ [...loader.querySelectorAll('.loader-steps span')].forEach((el,i)=>{
+  el.classList.toggle('done',idx>=0&&i<activeStep);
+  el.classList.toggle('active',idx>=0&&i===activeStep);
+ });
+ if(info.stage==='ready'){
+  stopTips();
+  if(exploreText)exploreText.textContent='Explore 3D';
+  setTimeout(()=>loader.classList.add('done'),220);
+ }
+}
 function fallback(){
  release();
+ stopTips();
+ if(loader)loader.classList.add('done');
+ if(exploreText)exploreText.textContent='Explore 3D';
  if(mode==='explore'&&focused&&playMoment)cam=goal=focusPose(phase,innerWidth/innerHeight<.86);
  failed=true;live=false;ready=true;follow.hidden=true;clearPlaces();
  $('model').classList.remove('ready');
  $('instruction').textContent='Orbit preview · Drag to turn the village';
  if(mode==='explore'){notify('');preview();}
 }
+const savedQuality=(()=>{try{const q=localStorage.getItem('rc_quality');return q==='medium'||q==='low'||q==='high'?q:'high';}catch{return 'high';}})();
+let quality=savedQuality,lagDismissed=false,lagShown=false;
+const qualityLabel=$('qualityLabel'),qualityBtn=$('qualityBtn'),qualityMenu=$('qualityMenu'),lagTip=$('lagTip');
+function syncQualityUI(){
+ if(qualityLabel)qualityLabel.textContent=quality[0].toUpperCase()+quality.slice(1);
+ document.querySelectorAll('[data-quality]').forEach(el=>{
+  const on=el.dataset.quality===quality;
+  if(el.getAttribute('role')==='menuitemradio')el.setAttribute('aria-checked',String(on));
+  else if(el.hasAttribute('aria-pressed'))el.setAttribute('aria-pressed',String(on));
+ });
+}
+function setQuality(q,showNote=true){
+ if(q!=='high'&&q!=='medium'&&q!=='low')return;
+ quality=q;slow=0;
+ try{localStorage.setItem('rc_quality',q);}catch{}
+ syncQualityUI();
+ if(world){world.setQuality(q);schedule();}
+ if(qualityMenu)qualityMenu.hidden=true;
+ if(qualityBtn)qualityBtn.setAttribute('aria-expanded','false');
+ if(lagTip)lagTip.hidden=true;
+ lagShown=false;
+ if(showNote){
+  const labels={high:'Graphics set to High (original quality)',medium:'Graphics set to Medium (balanced)',low:'Graphics set to Low (smooth mode)'};
+  notify(labels[q],2600);
+ }
+}
+syncQualityUI();
+if(qualityBtn&&qualityMenu){
+ qualityBtn.onclick=e=>{
+  e.stopPropagation();
+  const open=qualityMenu.hidden;
+  qualityMenu.hidden=!open;
+  qualityBtn.setAttribute('aria-expanded',String(open));
+ };
+ document.addEventListener('click',e=>{
+  if(!qualityMenu.hidden&&!qualityMenu.contains(e.target)&&e.target!==qualityBtn){
+   qualityMenu.hidden=true;qualityBtn.setAttribute('aria-expanded','false');
+  }
+ });
+}
+document.querySelectorAll('[data-quality]').forEach(el=>{
+ el.addEventListener('click',e=>{
+  e.stopPropagation();
+  setQuality(el.dataset.quality);
+ });
+});
+if($('lagDismiss'))$('lagDismiss').onclick=()=>{lagDismissed=true;if(lagTip)lagTip.hidden=true;};
 async function prepare(){
  if(world||failed||live)return;live=true;
+ startTips();
+ updateLoader({stage:'shaders',progress:0.03,loaded:0,total:0,label:'Preparing moonlight shaders…'});
  try{
-  world=await openWorld($('model'));
-  ready=true;follow.hidden=false;
+  world=await openWorld($('model'),updateLoader,quality);
+  ready=true;follow.hidden=true;
   if(mode==='explore')notify('');
   if(world.software&&mode==='home')return;
   schedule();
@@ -1895,7 +1844,21 @@ function draw(now){
  const gap=now-lastFrame;
  const moving=following||!!ride||cam.some((v,i)=>Math.abs(v-goal[i])>.023);
  if(gap<(world.software?82:moving||pointers.size?15:31)){schedule();return;}
- if(gap>85&&gap<760&&!world.software&&++slow%9===0)world.reduce();
+ if(gap>55&&gap<760&&!world.software&&++slow%8===0){
+  if(quality==='high'){
+   if(!lagDismissed&&!lagShown&&lagTip&&loader?.classList.contains('done')){
+    lagShown=true;lagTip.hidden=false;
+   }
+  }else if(quality==='medium'){
+   world.reduce();
+   if(!lagDismissed&&!lagShown&&lagTip&&loader?.classList.contains('done')){
+    lagShown=true;$('lagTipText').textContent='Still lagging? Try Low graphics for smoother playback:';
+    lagTip.hidden=false;
+   }
+  }else{
+   world.reduce();
+  }
+ }
  lastFrame=now;
  elapsed+=Math.min(gap*.001,.095);
  let p=cam;
@@ -1942,14 +1905,14 @@ function explore(fromFilm=false){
  const t=fromFilm?player.time():evening;
  if(mode==='explore')return;
  hasBookmark=fromFilm&&t>cutIn&&t<duration;
- $('returnLabel').textContent=hasBookmark?'Resume film':'Watch film';
+ const toFilm=$('returnLabel');if(toFilm)toFilm.textContent=hasBookmark?'Resume film':'Watch film';
  at=t;phase=phaseForFilm(at);playMoment=false;sceneStart=elapsed;pausedAt=elapsed;focused=fromFilm;
  change('explore');
  cam=fromFilm?(innerWidth/innerHeight<.86?upright(t):view(t)):homePose();
 
  goal=cam.slice();mark();flatZoom=1;px=py=0;
  if(failed){preview();return;}
- if(!ready){notify('Opening the miniature…',0);prepare();}
+ if(!ready){prepare();}
  schedule();
 }
 function tilt(dx,dy){
@@ -1977,46 +1940,24 @@ function pan(dx,dy){
  goal[4]=clamp(goal[4]+q*(-dx*Math.sin(d)+dy*Math.cos(d)),-16,36);
  schedule();
 }
-function film(resume=false){
- const t=resume?player.time():cutIn;
- if(!choice)muted=false;
- change('film');
- player.select(asset('./film.mp4'),t,true);
- playback();chrome();
-}
+function film(){explore();}
 function toggle(){if(!player.running())film(true);else{player.pause();playback();}}
 $('about').onclick=()=>$('credits').showModal();
 $('credits').onclick=e=>{if(e.target===$('credits'))$('credits').close();};
 $('dismiss').onclick=()=>$('credits').close();
-$('creditPlay').onclick=()=>{$('credits').close();film();};
-// The submit button can open the film directly even on a very slow first
-// connection. Intercept in the original user gesture once the controls exist.
-$('directFilm').onsubmit=e=>{e.preventDefault();film();};
-$('toFilm').onclick=()=>film(hasBookmark||following);
+if($('creditExplore'))$('creditExplore').onclick=()=>{$('credits').close();explore();};
 $('explore').disabled=false;
-$('centerPlay').onclick=toggle;
-$('explore').onclick=()=>explore();$('takeOver').onclick=()=>explore(true);
+$('explore').onclick=()=>explore();
 $('brand').onclick=$('exit').onclick=goHome;
 $('volume').onclick=()=>{choice=true;muted=!muted;audio();};
 $('fullscreen').onclick=async()=>{
- try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else if(movie.webkitEnterFullscreen){if(mode!=='film')film();movie.webkitEnterFullscreen();}else throw Error('No fullscreen');}
+ try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else throw Error('No fullscreen');}
  catch{notify('Full screen unavailable in this browser.');}
 };
 document.addEventListener('fullscreenchange',()=>icon($('fullscreen'),document.fullscreenElement?'collapse':'full',document.fullscreenElement?'Leave fullscreen':'Enter fullscreen'));
 $('in').onclick=()=>zoom(1.29);$('out').onclick=()=>zoom(1/1.29);
 $('resetView').onclick=()=>resetCam(false);
-$('toggle').onclick=toggle;
-movie.addEventListener('play',playback);movie.addEventListener('pause',playback);
-let wokeOnTouch=false;
-movie.addEventListener('pointerdown',e=>{wokeOnTouch=e.pointerType==='touch'&&body.classList.contains('quiet');});
-movie.addEventListener('click',()=>{if(wokeOnTouch||body.classList.contains('quiet'))chrome();else toggle();wokeOnTouch=false;});
-document.addEventListener('focusin',()=>{if(mode==='film')chrome();});
-movie.addEventListener('loadeddata',()=>{if(!player.running()&&mode==='film')notify('');});
-movie.addEventListener('seeked',()=>{if(mode==='film')notify('');});
-movie.addEventListener('waiting',()=>{if(mode==='film'||following)notify('Loading film…',0);});
-movie.addEventListener('playing',()=>notify(''));
-movie.addEventListener('ended',()=>{if(following){freeOrbit();hasBookmark=false;$('returnLabel').textContent='Watch film';return;}$('watchText').textContent='Replay film';goHome();});
-slider.oninput=()=>{player.seek(+slider.value);chrome();};
+if($('toggle'))$('toggle').onclick=toggle;
 body.addEventListener('pointermove',e=>{if(mode==='film'&&e.pointerType!=='touch')chrome();});
 stage.addEventListener('pointerdown',e=>{
  if(mode==='film')return;
@@ -2053,7 +1994,7 @@ document.addEventListener('keydown',e=>{
  const k=e.key;
  if(k==='Escape'){goHome();return;}
  if(e.target.matches('button,input'))return;
- if(k===' '){e.preventDefault();mode==='film'?toggle():film();return;}
+ if(k===' '){e.preventDefault();if(mode==='home')explore();return;}
  if(k.toLowerCase()==='m')$('volume').click();
  if(k.toLowerCase()==='f')$('fullscreen').click();
  if(mode==='film'){
@@ -2065,11 +2006,12 @@ document.addEventListener('keydown',e=>{
  }
 });
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){suspended=following&&player.running();player.pause();ambience.stop();visits.stop();}
- else{if(following&&suspended)player.select(asset('./film.mp4'),player.time(),true);suspended=false;audio();schedule();}
+ if(document.hidden){ambience.stop();visits.stop();}
+ else{audio();schedule();}
 });
 window.addEventListener('resize',()=>{world?.resize();if(mode==='home')cam=homePose();else if(mode==='explore'&&playMoment&&focused)resetCam(true);if(failed)preview();schedule();});
-window.addEventListener('pagehide',e=>{ambience.stop();visits.stop();if(!e.persisted){cancelAnimationFrame(raf);player.dispose();visits.dispose();world?.dispose();}});
-if(!navigator.connection?.saveData&&!reduced.matches&&!matchMedia('(pointer:coarse)').matches)setTimeout(()=>{if(mode==='home'&&!document.hidden)prepare();},1100);
+window.addEventListener('pagehide',e=>{stopTips();ambience.stop();visits.stop();if(!e.persisted){cancelAnimationFrame(raf);player.dispose();visits.dispose();world?.dispose();}});
+if(!navigator.connection?.saveData)prepare();
+else if(loader)loader.classList.add('done');
 return {};
 })();
