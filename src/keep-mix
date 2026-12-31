@@ -1,0 +1,24 @@
+#!/bin/bash
+# Carry the approved sound through a picture change. Both references are
+# 93-second exports at 48 kHz. Compare all compressed packets before release.
+set -euo pipefail
+root=$(realpath "${RELEASE_ROOT:-output}")
+master=$(realpath "${1:?Give the approved landscape master}")
+site=$(realpath "${2:?Give the approved site video}")
+cd "$(dirname "$0")"/..
+hash_sound(){
+ ffmpeg -nostdin -v error -i "$1" -map 0:a:0 -c:a copy -f hash -hash sha256 -
+}
+mux(){
+ local source="$1" track="$2" target="$3"
+ test "$(ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames -of csv=p=0 "$source")" = 2232
+ test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels -of csv=p=0 "$track")" = aac,48000,2
+ ffmpeg -v error -nostdin -y -i "$source" -i "$track" -map 0:v:0 -map 1:a:0 -c copy -metadata title="Ramadan Coming" -movflags +faststart "$target.tmp.mp4"
+ test "$(hash_sound "$track")" = "$(hash_sound "$target.tmp.mp4")"
+ mv "$target.tmp.mp4" "$target"
+ echo "Matched original audio in $(basename "$target")"
+}
+mux "$root/wide/grade.mp4" "$master" "$root/Ramadan_Coming_Final_Landscape.mp4"
+mux "$root/wide/web.mp4" "$site" "$root/film.mp4"
+test "$(stat -c %s "$root/film.mp4")" -lt 25000000
+cp "$root/film.mp4" dist/film.mp4

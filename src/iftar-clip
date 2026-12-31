@@ -1,0 +1,20 @@
+#!/bin/bash
+# The 300 frames between the return to the model and the cut to the iftar mat.
+set -euo pipefail
+cd "$(dirname "$0")"/..
+dir=${RELEASE_ROOT:-/tmp/release}
+out=$dir/Ramadan_Coming_Phase_10_Bazar.mp4
+fx="atrim=start_sample=2112000:end_sample=2712000,asetpts=N/SR/TB,afade=t=in:d=0.17,afade=t=out:st=12.03:d=0.455"
+grade="eq=contrast=1.018:saturation=1.029:gamma=1.019,unsharp=5:5:0.185:3:3:0"
+inputs=()
+for first in 1056 1144 1212 1272; do
+  inputs+=(-threads 1 -i "$dir/wide/$first.mp4")
+done
+ffmpeg -nostdin -v error -y "${inputs[@]}" -i "$dir/mix.wav" -filter_complex_threads 2 \
+ -filter_complex "[0:v][1:v][2:v][3:v]concat=n=4:v=1:a=0,settb=1/24,setpts=N,trim=end_frame=300,$grade[v];[4:a]$fx[a]" \
+ -map '[v]' -map '[a]' -colorspace bt709 -color_primaries bt709 -color_trc bt709 -pix_fmt yuv420p \
+ -fps_mode cfr -c:v libx264 -preset veryfast -crf 16 -threads 2 -g 48 -r 24 -c:a aac -b:a 224k -ar 48000 -ac 2 \
+ -metadata title="Ramadan Coming • The iftar bazar" -movflags +faststart "$out"
+test "$(ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames -of csv=p=0 "$out")" = 300
+ffprobe -v error -show_entries stream=width,height,codec_name,avg_frame_rate,duration -of csv=p=0 "$out"
+ffmpeg -v error -xerror -nostdin -threads 2 -i "$out" -f null -

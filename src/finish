@@ -1,0 +1,40 @@
+#!/bin/bash
+# Frame-based concat keeps all cuts exact, even if reels have different GOPs.
+set -euo pipefail
+cd "$(dirname "$0")"/..
+[[ "${1:-wide}" = wide || "${1:-wide}" = opening ]] || { echo 'This cut is 16:9'; exit 2; }
+dir=${RELEASE_ROOT:-/tmp/release}/wide
+font=${TITLE_FONT:-/usr/share/fonts/truetype/artifacts/cormorant-garamond/CormorantGaramond_700Bold.ttf}
+test -r "$font" || { echo "Set TITLE_FONT to a local Cormorant Garamond Bold font"; exit 2; }
+starts=(120 156 192 228 264 300 336 372 408 444 480 516 552 588 624 660 696 732 768 804 840 888 972 1056 1144 1212 1272 1356 1416 1500 1581 1674 1776 1836 1890 1962 1986 2076 2160 2214 2290)
+size=36; pos='h-48'; web=960:540
+title="drawtext=fontfile='$font':text='R A M A D A N    C O M I N G':fontcolor=0xFFE7BE:fontsize=$size:x=(w-text_w)/2:y=$pos:shadowcolor=0x090e20@0.88:shadowx=1:shadowy=2:alpha='clip((t-90.423)/.87,0,1)'"
+endMark=2352
+expected=2232
+suffix=''
+if [ "${1:-wide}" = opening ]; then
+  starts=("${starts[@]:0:20}")
+  endMark=840
+  expected=720
+  title=null
+  suffix=.intro
+fi
+flags=(-pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -movflags +faststart -c:v libx264 -preset veryfast -threads 3 -g 48 -fps_mode cfr -an)
+inputs=(); i=0; chain=''; streams=''
+for first in "${starts[@]}"; do
+  end=${starts[$((i+1))]:-$endMark}
+  file=$dir/$first.mp4
+  test "$(ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames -of csv=p=0 "$file")" = "$((end-first))" || { echo "Incomplete reel $first"; exit 1; }
+  inputs+=(-threads 1 -i "$file")
+  chain+="[$i:v]setsar=1,settb=1/24,setpts=N[v$i];"
+  streams+="[v$i]"
+  i=$((i+1))
+done
+grade='eq=contrast=1.018:saturation=1.029:gamma=1.019,unsharp=5:5:0.185:3:3:0'
+ffmpeg -v error -nostdin -y "${inputs[@]}" -filter_complex_threads 2 -filter_complex "${chain}${streams}concat=n=$i:v=1:a=0,settb=1/24,setpts=N,fps=24,$grade,$title,split[archive][site];[site]scale=$web:flags=lanczos[web]" \
+ -map '[archive]' -crf 16.5 "${flags[@]}" "$dir/grade$suffix.mp4" \
+ -map '[web]' -crf 19.6 -maxrate 1650k -bufsize 2850k "${flags[@]}" "$dir/web$suffix.mp4"
+for f in grade web; do
+ test "$(ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames -of csv=p=0 "$dir/$f$suffix.mp4")" = "$expected"
+done
+ls -lh "$dir/"{grade,web}"$suffix.mp4"

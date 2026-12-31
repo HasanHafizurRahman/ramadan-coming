@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eo pipefail
+cd "$(dirname "$0")/.."
+export FILM=1
+aspect=1.777777777777778
+w=${WIDTH:-320}
+h=$((w*9/16))
+cols=${COLS:-4}
+rows=${ROWS:-6}
+mkdir -p /tmp/print
+BOARDS=${2:-.51} node src/player.mjs 120 2352 1 "$aspect" | HEIGHT=$h LP_NUM_THREADS=5 "${NODI_RENDERER:-/tmp/screen-nodi}" "$w" | ffmpeg -v error -y -nostdin -f rawvideo -s "${w}x${h}" -pix_fmt rgba -i - -vf "vflip,tile=${cols}x${rows}" -filter_threads 2 -threads 2 -frames:v 1 -q:v 2 /tmp/print/"$1".jpg

@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"/..
+mkdir -p dist/focus
+capture(){
+ node src/focus.mjs "$1" | MS=4 LP_NUM_THREADS=2 HEIGHT="$3" "${NODI_RENDERER:-/tmp/screen-nodi}" "$2" | ffmpeg -v error -nostdin -y -f rawvideo -pix_fmt rgba -s "${2}x${3}" -i - -vf vflip -q:v 88 -threads 1 -c:v libwebp -start_number 0 -f image2 "dist/focus/${1}%d.webp"
+}
+capture w 1216 684
+capture p 648 1404

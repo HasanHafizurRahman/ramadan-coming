@@ -1,0 +1,10 @@
+#!/bin/bash
+set -eo pipefail
+cd "$(dirname "$0")/.."
+export FILM=1
+export LP_NUM_THREADS=8
+mkdir -p /tmp/nodip
+w=${W:-960}
+for i in "$@"; do
+ node src/player.mjs "$i" "$((i+1))"
+done | "${NODI_RENDERER:-/tmp/screen-nodi}" $w | ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s ${w}x$((w*9/16)) -i - -vf vflip -threads 2 /tmp/nodip/q%d.png

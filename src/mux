@@ -1,0 +1,12 @@
+#!/bin/bash
+# Remux an audio revision without degrading a single video frame.
+set -euo pipefail
+cd "$(dirname "$0")"/..
+dir=${RELEASE_ROOT:-/tmp/release}
+join(){
+ ffmpeg -nostdin -v error -y -i "$1" -i "$dir/mix.wav" -map 0:v -map 1:a -c:v copy -t 93 -c:a aac -b:a "$3" -ar 48000 -ac 2 -movflags +faststart -metadata title="Ramadan Coming" "$2"
+}
+join "$dir/wide/grade.mp4" "$dir/Ramadan_Coming_Final_Landscape.mp4" 256k
+join "$dir/wide/web.mp4" "$dir/film.mp4" 160k
+test "$(stat -c %s "$dir/film.mp4")" -lt 25000000
+cp "$dir/film.mp4" dist/film.mp4

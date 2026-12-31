@@ -1,0 +1,20 @@
+#!/bin/bash
+# Landscape release. Distribute independently seekable reels, with the same scene time
+# and lens calculations on both sides of each boundary, across a fixed number of CPU workers.
+set -euo pipefail
+cd "$(dirname "$0")"/..
+export MS=${MS:-4} LP_NUM_THREADS=${LP_NUM_THREADS:-2}
+run_reel(){
+ local reel=$1 n left=${1%:*} right=${1#*:} file
+ file=${RELEASE_ROOT:-/tmp/release}/wide/$left.mp4
+ if [ "${RESUME:-0}" == 1 ] && [ -f "$file" ];then
+   n=$(ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames -of csv=p=0 "$file")
+   test "$n" = "$((right-left))" && return 0
+ fi
+ bash src/roll wide "$reel" || exit 255
+}
+export -f run_reel
+if [ "$#" -eq 0 ]; then
+ set -- 120:156 156:192 192:228 228:264 264:300 300:336 336:372 372:408 408:444 444:480 480:516 516:552 552:588 588:624 624:660 660:696 696:732 732:768 768:804 804:840 840:888 888:972 972:1056 1056:1144 1144:1212 1212:1272 1272:1356 1356:1416 1416:1500 1500:1581 1581:1674 1674:1776 1776:1836 1836:1890 1890:1962 1962:1986 1986:2076 2076:2160 2160:2214 2214:2290 2290:2352
+fi
+printf '%s\n' "$@" | xargs -n1 -P "${WORKERS:-4}" bash -c 'run_reel "$1"' _

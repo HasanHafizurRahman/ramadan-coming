@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"/..
+export OPENBLAS_NUM_THREADS=1
+dir=${RELEASE_ROOT:-/tmp/release}
+if [ "${1:-build}" != reuse ]; then python3 src/sound.py; fi
+python3 src/mixing.py
+python3 src/master.py
+for item in amb:river market:market night:night pond:pond field:field lane:lane kitchen:kitchen courtyard:courtyard;do
+ ffmpeg -v error -nostdin -y -i "$dir/${item%:*}.wav" -af loudnorm=I=-28.4:TP=-6.0:LRA=9 -ar 48000 -ac 2 -c:a aac -b:a 144k -movflags +faststart "dist/${item#*:}.m4a"
+done

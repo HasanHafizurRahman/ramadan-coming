@@ -1,0 +1,3 @@
+#!/bin/bash
+set -eu
+g++ -O3 src/screen.cpp -o "${NODI_RENDERER:-/tmp/screen-nodi}" -l:libEGL.so.1 -l:libGLESv2.so.2

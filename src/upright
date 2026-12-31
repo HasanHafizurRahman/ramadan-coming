@@ -1,0 +1,5 @@
+#!/bin/bash
+set -eo pipefail
+mkdir -p dist/portrait
+node src/poster.mjs 0.46153846 1 | MS=4 LP_NUM_THREADS=3 HEIGHT=1872 "${NODI_RENDERER:-/tmp/screen-nodi}" 864 | ffmpeg -v error -y -nostdin -f rawvideo -s 864x1872 -pix_fmt rgba -i - -vf vflip -q:v 91 -threads 2 -c:v libwebp -frames:v 1 dist/phone.webp
+node src/orbit.mjs portrait | HEIGHT=1040 MS=4 LP_NUM_THREADS=2 "${NODI_RENDERER:-/tmp/screen-nodi}" 480 | ffmpeg -v error -y -nostdin -f rawvideo -s 480x1040 -pix_fmt rgba -i - -vf vflip -q:v 79 -threads 1 -c:v libwebp -start_number 0 -f image2 dist/portrait/p%03d.webp

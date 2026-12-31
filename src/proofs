@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+export MS=4 LP_NUM_THREADS=3
+mkdir -p dist/orbit
+if [ ! -x "${NODI_RENDERER:-/tmp/screen-nodi}" ] || [ src/screen.cpp -nt "${NODI_RENDERER:-/tmp/screen-nodi}" ];then bash src/gl;fi
+render() {
+ node src/poster.mjs "$1" "$2" | HEIGHT="$4" "${NODI_RENDERER:-/tmp/screen-nodi}" "$3" | ffmpeg -nostdin -v error -f rawvideo -pix_fmt rgba -s "${3}x${4}" -i - -vf vflip -q:v "$5" -y -threads 2 -vcodec libwebp -start_number 0 -f image2 "$6"
+}
+render 1.7777777 1 1920 1080 93 dist/first.webp
+render .5625 1 900 1600 89 dist/tall.webp
+render 1.7777777 36 960 540 83 dist/orbit/%02d.webp

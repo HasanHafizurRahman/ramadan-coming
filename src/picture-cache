@@ -1,0 +1,15 @@
+#!/bin/bash
+# Restore the picture-only cache from the final landscape export on a fresh machine.
+set -euo pipefail
+dir=${RELEASE_ROOT:-/tmp/release}
+mkdir -p "$dir/wide"
+restore(){
+ test -s "$1"
+ local shape
+ shape=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height,avg_frame_rate,nb_frames -of csv=p=0 "$1")
+ if [ "$shape" != "$3,24/1,2232" ]; then echo "Wrong cut or resolution at $1"; exit 2; fi
+ ffmpeg -nostdin -v error -n -i "$1" -map 0:v:0 -c:v copy -an "$dir/$2.mp4"
+}
+restore "${1:?supply landscape master}" wide/grade 1280,720
+cd "$(dirname "$0")"/..
+restore dist/film.mp4 wide/web 960,540

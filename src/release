@@ -1,0 +1,79 @@
+#!/bin/bash
+# Run from any location. All inputs are local.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export RELEASE_ROOT="${RELEASE_ROOT:-$PWD/output}"
+mkdir -p "$RELEASE_ROOT"
+export RELEASE_ROOT="$(cd "$RELEASE_ROOT" && pwd)"
+export NODI_RENDERER="$RELEASE_ROOT/screen-nodi" NODI_BAKER="$RELEASE_ROOT/bake-river"
+export NASHEED_CLIP="${NASHEED_CLIP:-$PWD/inputs/Wherever We Are, You Are Near.mp3}"
+export FAJR_CLIP="${FAJR_CLIP:-$PWD/inputs/azan1.mp3}"
+if [ -r inputs/CormorantGaramond_700Bold.ttf ];then
+ export TITLE_FONT="${TITLE_FONT:-inputs/CormorantGaramond_700Bold.ttf}"
+fi
+export LP_NUM_THREADS=${LP_NUM_THREADS:-2} MS=${MS:-4}
+unset BOARDS SAMPLES FILM HEIGHT
+master="$RELEASE_ROOT/Ramadan_Coming_Final_Landscape.mp4"
+need_audio(){
+ for file in "$NASHEED_CLIP" "$FAJR_CLIP"; do
+  test -r "$file" || { echo "Missing input $file"; exit 1; }
+ done
+}
+prepare(){
+ node src/player-build.mjs
+ if [ "${REBAKE:-0}" = 1 ]; then
+  bash src/build
+ else
+  gzip -dc dist/island.dat > "$RELEASE_ROOT/scene.tmp"
+  mv "$RELEASE_ROOT/scene.tmp" world.bin
+ fi
+ bash src/gl
+}
+verify(){
+ python3 src/verify.py
+ python3 src/audio-test.py "$master" dist/film.mp4
+ bash src/test
+}
+case ${1:-all} in
+ check) bash src/test;;
+ verify) verify;;
+ mix)
+  need_audio
+  bash src/mix
+  python3 src/audio-test.py
+  ;;
+ remix)
+  need_audio
+  if [ -n "${2:-}" ]; then bash src/picture-cache "$2";fi
+  test -s "$RELEASE_ROOT/wide/grade.mp4" && test -s "$RELEASE_ROOT/wide/web.mp4" ||
+    { echo "Supply the previous landscape master as the second argument on a fresh build.";exit 2; }
+  bash src/mix
+  bash src/mux
+  verify
+  ;;
+ sample)
+  prepare
+  export FILM=1
+  SAMPLES="${2:-62.42}" node src/player.mjs 0 1 | HEIGHT=720 "$NODI_RENDERER" 1280 |
+    ffmpeg -nostdin -v error -y -f rawvideo -pix_fmt rgba -s 1280x720 -i - -vf vflip -frames:v 1 -threads 1 "$RELEASE_ROOT/sample.png"
+  echo "Frame saved in $RELEASE_ROOT/sample.png"
+  ;;
+ stills)
+  prepare
+  for step in proofs orbits upright focus;do bash src/"$step";done
+  ;;
+ all)
+  need_audio
+  prepare
+  if [ "${REBAKE:-0}" = 1 ]; then
+   for step in proofs orbits upright focus;do bash src/"$step";done
+  fi
+  bash src/mix
+  bash src/render-cut
+  bash src/finish wide
+  bash src/mux
+  verify
+  echo "$master"
+  ;;
+ *) echo "Usage: bash src/release [all|sample|check|mix|remix|stills|verify]";exit 2;;
+esac

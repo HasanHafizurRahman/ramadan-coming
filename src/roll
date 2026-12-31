@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"/..
+folder=${RELEASE_ROOT:-/tmp/release}/$1
+mkdir -p "$folder"
+kind=$1; shift
+for range in "$@"; do
+ first=${range%:*}; last=${range#*:}
+ echo "Rendering $kind frames $first to $((last-1))"
+ bash src/reel "$first" "$last" "$kind" >"$folder/$first.log" 2>&1
+done

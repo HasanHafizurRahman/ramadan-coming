@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eo pipefail
+cd "$(dirname "$0")/.."
+export FILM=1
+export MS=${MS:-4} LP_NUM_THREADS=${LP_NUM_THREADS:-2}
+first=${1:-120}
+last=${2:-2352}
+width=${3:-1280}
+dir=${4:-/tmp/nodifilm}
+mkdir -p "$dir"
+node src/player.mjs "$first" "$last" | "${NODI_RENDERER:-/tmp/screen-nodi}" "$width" | ffmpeg -loglevel error -nostdin -y -f rawvideo -pix_fmt rgba -s ${width}x$((width*9/16)) -framerate 24 -i - -vf 'vflip,scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p' -colorspace bt709 -color_trc bt709 -color_primaries bt709 -c:v libx264 -preset veryfast -threads 2 -crf 15 "$dir/$first.mp4"

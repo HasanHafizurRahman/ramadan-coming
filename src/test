@@ -1,0 +1,30 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+node src/player-build.mjs --check
+python3 src/lamps-test.py
+for test in optics-test framing-test motion-test tailoring-test continuity-test homecoming-test performance-test transport-test travel-test places-test player-test angles-test tour-test ambience-test visibility-test check; do
+ node "src/$test.mjs"
+done
+python3 - <<'PY'
+from pathlib import Path
+import re
+ranges=[(int(a),int(b)) for a,b in re.findall(r'(\d+):(\d+)',Path('src/render-cut').read_text().split('set -- ')[1].splitlines()[0])]
+starts=list(map(int,Path('src/finish').read_text().split('starts=(')[1].split(')')[0].split()))
+assert ranges==list(zip(starts,starts[1:]+[2352])) and starts[0]==120
+assert all(b>a for a,b in ranges) and sum(b-a for a,b in ranges)==2232
+assert starts[20]==840
+print(f'{len(ranges)} contiguous reels from scene frame 120 through 2351')
+site=Path('dist')
+for folder,count in [('focus',24),('orbit',300),('portrait',300),('.',3)]:
+ files=list((site/folder).glob('*.webp'))
+ assert len(files)==count,(folder,len(files))
+assert list(site.rglob('*.mp4'))==[site/'film.mp4']
+assert not list(site.rglob('*.mp3'))
+for f in site.rglob('*'):
+ if f.is_file():assert f.stat().st_size<25000000,f
+print('Site has one landscape movie and 627 responsive images')
+PY
+if [ -f world.bin ];then gzip -dc dist/island.dat | cmp world.bin -;fi
+for f in dist/*.m4a; do ffmpeg -v error -xerror -threads 1 -nostdin -i "$f" -f null -; done
+echo "Player, camera, geometry and sound checks complete."

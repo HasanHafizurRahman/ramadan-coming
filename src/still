@@ -1,0 +1,6 @@
+#!/bin/bash
+set -eo pipefail
+cd "$(dirname "$0")/.."
+export FILM=1
+mkdir -p /tmp/nodifilm
+node src/player.mjs 292 293 | MS=4 LP_NUM_THREADS=3 "${NODI_RENDERER:-/tmp/screen-nodi}" 2560 1 | ffmpeg -v error -nostdin -y -f rawvideo -s 2560x1440 -pix_fmt rgba -i - -vf vflip -c:v mjpeg -pix_fmt yuvj444p -q:v 2 -threads 2 -frames:v 1 /tmp/nodifilm/Ramadan_Coming_Sehri.jpg
