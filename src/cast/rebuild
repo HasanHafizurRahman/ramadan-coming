@@ -1,0 +1,27 @@
+#!/bin/bash
+# Recreate the four study shots and preserve the approved long film.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export STUDY_ROOT="${STUDY_ROOT:-$PWD/output/study}" RELEASE_ROOT="${RELEASE_ROOT:-$PWD/output}"
+mkdir -p "$STUDY_ROOT" "$RELEASE_ROOT"
+STUDY_ROOT="$(realpath "$STUDY_ROOT")"
+RELEASE_ROOT="$(realpath "$RELEASE_ROOT")"
+export DELIVER="${DELIVER:-$STUDY_ROOT/review}" NODI_RENDERER="$STUDY_ROOT/screen-nodi"
+mkdir -p "$DELIVER"
+DELIVER="$(realpath "$DELIVER")"
+export OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 WIDTH=1280 MS=4
+export NASHEED_CLIP="$PWD/inputs/Wherever We Are, You Are Near.mp3" FAJR_CLIP="$PWD/inputs/azan1.mp3"
+bash src/gl
+python3 src/cast/mesh_codec.py decode dist/island.dat >world.bin
+python3 src/cast/baseline.py
+python3 src/cast/check-cameras.py
+bash src/cast/original-views
+bash src/cast/wardrobe-sheet
+python3 src/sound.py
+STEMS=1 python3 src/mixing.py
+python3 src/cast/score.py
+STUDY_ROOT="$STUDY_ROOT/wide" PORTRAIT=0 bash src/cast/preview
+STUDY_ROOT="$STUDY_ROOT/tall" PORTRAIT=1 bash src/cast/preview
+STUDY_ROOT="$STUDY_ROOT/original" PORTRAIT=0 bash "$STUDY_ROOT/before/src/cast/preview"
+python3 src/cast/finish.py
+python3 src/cast/check-preview.py

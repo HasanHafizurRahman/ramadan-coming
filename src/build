@@ -3,4 +3,6 @@ set -e
 cd "$(dirname "$0")"/..
 g++ -ffast-math -O3 -march=native -fopenmp -std=c++17 src/bake.cpp -o "${NODI_BAKER:-/tmp/bake-river}" -l:libembree4.so.4
 OMP_NUM_THREADS=8 "${NODI_BAKER:-/tmp/bake-river}"
-gzip -n -8 -c world.bin > dist/island.dat
+python3 src/cast/pack.py world.bin
+python3 src/cast/village.py --base world.bin --out world.bin
+python3 src/cast/mesh_codec.py encode world.bin dist/island.dat

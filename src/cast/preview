@@ -1,0 +1,25 @@
+#!/bin/bash
+# Four new animated views, 24 fps. Make from the project root.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+dir=${STUDY_ROOT:-/tmp/ramadan-study}
+mkdir -p "$dir"
+w=${WIDTH:-1280}
+h=$((w*9/16))
+if [[ "${PORTRAIT:-0}" == 1 ]];then
+ h="$w"
+ w=$((h*9/16))
+fi
+ar=$(node -p "$w/$h")
+if [[ "$#" == 0 ]];then set -- 0 1 2 3; fi
+export MS=${MS:-4} LP_NUM_THREADS=${LP_NUM_THREADS:-3} FILM=1
+export OPENBLAS_NUM_THREADS=1
+[[ -f world.bin ]] || python3 src/cast/mesh_codec.py decode dist/island.dat > world.bin
+[[ -x "${NODI_RENDERER:-/tmp/screen-nodi}" ]] || bash src/gl
+for i in "$@"; do
+  node src/cast/proof.mjs "$i" all "$ar" | HEIGHT="$h" "${NODI_RENDERER:-/tmp/screen-nodi}" "$w" |
+    ffmpeg -v error -nostdin -y -probesize 32 -analyzeduration 0 -f rawvideo -pix_fmt rgba -s "${w}x$h" -framerate 24 -i - -filter_threads 1 \
+    -vf 'vflip,eq=contrast=1.018:saturation=1.029:gamma=1.019,unsharp=5:5:0.185:3:3:0,scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p' \
+    -colorspace bt709 -color_trc bt709 -color_primaries bt709 -c:v libx264 -preset veryfast -threads 2 -crf 15 -g 48 "$dir/$i.tmp.mp4"
+  mv "$dir/$i.tmp.mp4" "$dir/$i.mp4"
+done

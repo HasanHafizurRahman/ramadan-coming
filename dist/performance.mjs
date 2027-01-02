@@ -117,13 +117,67 @@ export function perform(t,clock,slot,base,child,sit,weight,phase){
     tilt=-.173*surprise;nod=.071*hit(42.074,4.93);look=-.61*surprise;
    }
  }
+ // Screen-time accents. Hold a gaze before the neck or shoulders catch up.
+ const live=(a,b)=>{const x=clamp((clock-a)/(b-a));return x*x*(3-2*x);};
+ const arc=(a,b,c,d)=>live(a,b)*(1-live(c,d));
+ const accent=(at,k)=>exp(-(((clock-at)*k)**2));
+ if(clock>=9.5&&clock<17){
+   if(child){
+     const glance=arc(11.37,11.49,12.14,12.36);
+     height-=.441*glance;look-=.376*glance;
+     yaw-=.089*arc(11.57,11.93,12.18,12.49);
+     nod+=.083*accent(12.27,6.41)-.051*accent(12.58,5.7);
+     smile+=.314*accent(12.58,3.64);
+   }else if(slot===1){
+     const watch=arc(11.38,11.67,12.42,12.93);
+     look-=.38*watch; height-=.17*watch;
+     yaw-=.114*arc(11.65,11.97,12.57,13.01);
+     brow+=.238*accent(12.43,3.59);smile+=.251*accent(12.92,3.37);
+   }else if(slot===0){
+     blink=max(blink,arc(15.33,15.43,15.54,15.79));
+     jaw+=.095*accent(15.69,6.43);exhale+=.62*accent(16.14,3.62);
+   }
+ }
+ if(clock>59&&clock<69.75&&child){
+   const scan=arc(60.83,60.96,62.03,62.37);
+   look-=.531*scan; yaw-=.165*arc(61.05,61.54,62.09,62.68);
+   height-=.44*arc(64.97,65.1,65.48,65.62);
+   jaw-=.27*arc(65.26,65.42,65.59,65.86);
+   exhale+=.42*accent(65.62,6.28);nod+=.046*accent(66.35,6.45);
+ }
+ if(clock>=74&&clock<86.5&&slot<3){
+   const offset=child?.31:slot===2?.11:0;
+   const hush=arc(75.28+offset,76.07+offset,80.81+offset,81.69+offset);
+   blink=max(blink,hush*(child?.67:.9));
+   smile*=1-.68*hush; height-=.52*hush;
+   nod+=(child?.114:.073)*hush;settle-=.015*accent(76.29+offset,4.9);
+   if(slot===1){
+     const notice=arc(82.92,83.17,83.85,84.21);
+     look-=.325*notice; yaw-=.113*arc(83.1,83.45,83.994,84.31);
+     brow+=.29*notice; nod+=.104*accent(84.514,5.1);
+   }else if(child){
+     smile+=.22*accent(85.88,3.9);
+     tilt+=.091*arc(84.29,84.91,85.91,86.39);
+   }else{
+     look-=.322*arc(83.01,83.24,84.16,84.43);
+     yaw-=.117*arc(83.2,83.61,84.48,84.95);
+     smile+=.219*accent(85.15,3.41);
+   }
+ }
  // Follow the embrace in real time even when the boat clock has slowed.
  if(clock>=69.75&&clock<74&&slot<3){
    const close=(a,b)=>{let u=clamp((clock-a)/(b-a));return u*u*(3-2*u);};
    const held=close(71.19,71.5)*(1-close(72.27,72.72));
    const release=close(72.49,72.91)*(1-close(73.12,73.44));
    if(slot!==2){
-    blink=max(blink,(child?.89:.74)*held);
+    const embrace=child?arc(71.16,71.36,72.12,72.52):arc(71.34,71.61,72.31,72.66);
+    blink=max(blink,(child?.98:.91)*embrace);
+    jaw*=1-.97*embrace;
+    yaw+=(child?.321:-.134)*arc(71.07,71.38,72.26,72.83);
+    tilt+=(child?-.088:.066)*embrace;
+    brow-=.26*embrace;
+    nod+=(child?.126:.097)*accent(71.43,5.49);
+    pitch-=.047*accent(71.73,4.1);
     height+=(child?.54:-.29)*release;
     smile+=.093*release;
     nod+=(child?-.132:.14)*release;
@@ -135,5 +189,5 @@ export function perform(t,clock,slot,base,child,sit,weight,phase){
  const balance=.015*sin(clock*.884+seed)+.0044*sin(clock*2.133+seed-.45);
  settle+=.0082*breath+.021*knock;
  const lag=weight*sin(phase-.64)+.38*knock+.08*sin(clock*2.39+seed-.4);
- return {blink,smile,brow,look,height,jaw,tilt,nod,yaw,rotate,pitch,settle,breath,balance,lag};
+ return {blink:clamp(blink),smile:clamp(smile),brow,look,height,jaw:clamp(jaw),tilt,nod,yaw,rotate,pitch,settle,breath,balance,lag};
 }

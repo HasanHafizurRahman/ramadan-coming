@@ -79,8 +79,12 @@ void serve(int id,int part,inout vec3 p,inout vec3 n){
     turn=fry?-.068:-.416;angle=fry?-1.156:-.321;
    }
    vec3 E=armElbow(S,wrist,vec3(-.29,.648*signArm,-.714));
-   if(part==3||part==6)spanBone(q,n,sh,e,S,E);
-   else if(part==4||part==7)spanBone(q,n,e,w,E,wrist);
+   if(part!=5&&part!=8){
+     float lower=curve(e.z+.09,e.z-.09,q.z);
+     vec3 bq=q,bn=n;
+     spanBone(q,n,sh,e,S,E);spanBone(bq,bn,e,w,E,wrist);
+     q=mix(q,bq,lower);n=normalize(mix(n,bn,lower));
+   }
    else{
      q-=w;q.xz=rot(q.xz,angle);q.xy=rot(q.xy,turn);q+=wrist;
      n.xz=rot(n.xz,angle);n.xy=rot(n.xy,turn);
@@ -355,9 +359,16 @@ void company(int j,int part,float unitSize,inout vec3 p,inout vec3 n,inout vec3 
      tint*=1.-.128*fold*(.71+.54*rollSleeve);
      }
      vec3 E=armElbow(S,aim,vec3(-.691,.48*signArm,-.878));
-     if(part==3||part==6)spanBone(q,n,sh,e,S,E);
-     else if(part==4||part==7)spanBone(q,n,e,w,E,aim);
-     else{q-=w;q.xz=rot(q.xz,curl);n.xz=rot(n.xz,curl);q+=aim;}
+     // All fitted figures share the same relaxed arm. The targets above
+     // still belong to the original prop choreography.
+     w=vec3(.091,.212*signArm,.84-h);
+     if(!meal&&!carry&&!prayer)curl-=1.19*(1.-reach);
+     if(part!=5&&part!=8){
+       vec3 bq=q,bn=n;
+       float lower=curve(e.z+.081,e.z-.081,q.z);
+       spanBone(q,n,sh,e,S,E);spanBone(bq,bn,e,w,E,aim);
+       q=mix(q,bq,lower);n=normalize(mix(n,bn,lower));
+     }else{q-=w;q.xz=rot(q.xz,curl);n.xz=rot(n.xz,curl);q+=aim;}
    }else{
      float influence=part==1?curve(meal?.558:.707,meal?.889:.991,height):1.;
      if(part==15){q+=sway+vec3(.026,0.,.009);}
@@ -387,6 +398,56 @@ uniform vec4 rig[216];
 vec3 mounted(int i,vec4 q){
  return vec3(dot(rig[i],q),dot(rig[i+1],q),dot(rig[i+2],q));
 }
+// Continuous facial surface in metrically fitted coordinates. The leading
+// eyelid and brow, lip corners and responding cheek move with the underlying
+// vertices. No separate cheek or jaw pieces are rotated over the face.
+void familyExpression(inout vec3 q,int part,int mat,bool boy,bool mother,vec4 f,vec4 g,inout vec3 tint){
+ vec3 origin=vec3(boy||mother?.019:.015,0.,boy?1.578:mother?1.591:1.60);
+ vec3 scale=boy?vec3(.01196,.01311,.01293):mother?vec3(.0101,.01046,.01069):vec3(.01038,.01094,.0106);
+ vec3 a=(q-origin)/scale;
+ float u=abs(a.y),side=sign(a.y);
+ float front=curve(5.,8.,a.x);
+ float smile=f.y*(.882+.131*side);
+ float closing=ss(f.x+.087*smile+.036*side*f.x*(1.-f.x));
+ float lip=boy?-5.57:mother?-6.28:-6.59;
+ float lateral=curve(.18,2.42,u);
+ float corner=curve(4.48,2.65,u)*curve(2.51,.21,abs(a.z-lip));
+ float jaw=curve(lip+1.23,lip-.44,a.z)*curve(5.18,2.79,u);
+ float brows=curve(.86,1.8,a.z)*curve(3.54,2.05,a.z)*curve(6.13,4.654,u);
+ float orbit=curve(.72,1.69,u)*curve(5.27,4.35,u)*curve(1.45,.48,abs(a.z+.09));
+ float cheek=curve(.77,2.5,u)*curve(6.4,4.58,u)*curve(-5.8,-2.94,a.z)*curve(-.51,-1.91,a.z);
+ float lid=-.151+.065*(u-2.97)+.088*smile;
+ if(part==17){
+   a.y+=.291*f.w;
+   a.z+=.178*g.x;
+ }
+ if(part==16||part==17){
+   if(part==16)tint*=.423;
+   a.z=mix(a.z,lid,closing);
+   a.x-=1.81*curve(.38,.93,closing);
+ }else if(part==22||part==23||part==2){
+   a.z=mix(a.z,lid,closing*orbit*front);
+   a.x+=.054*closing*orbit;
+ }
+ float raise=(.31*f.z+.152*smile)*front;
+ a.z+=(raise+.076*side*f.w)*(part==18?1.:brows);
+ // The lower lid travels up a little as the cheek rises.
+ a.z+=.109*smile*orbit*front*curve(-.04,-.58,a.z);
+ a.y+=.047*side*g.y*jaw*front;
+ a.z+=smile*(corner*(.557*lateral-.035)+.25*cheek)*front;
+ a.x+=smile*(.203*cheek-.183*corner*lateral)*front;
+ a.y+=smile*(.341*corner*lateral+.175*cheek)*side*front;
+ a.z-=g.y*front*(part==21?.63:part==20?-.046:part==19?.29:.66*jaw);
+ if(part==19)a.z+=(a.z-lip)*g.y*.39;
+ if(part==2&&mat==18){
+   tint*=1.-.217*orbit*front;
+   tint*=1.-.29*curve(-6.21,-9.64,a.z)*curve(4.61,1.83,a.x);
+   tint*=1.-.164*curve(.47,3.73,a.z)*curve(5.65,3.43,u)*front;
+   tint*=vec3(1.+.054*cheek,1.-.11*cheek,1.-.134*cheek);
+ }
+ q=origin+a*scale;
+}
+
 void animateFace(inout vec3 q,int part,bool child,bool woman,vec4 f,vec4 g,inout vec3 tint){
  float k=child?1.251:woman?1.006:1.019;
  vec3 org=vec3(.026,0.,1.485);
@@ -537,6 +598,156 @@ void main(){
    float z=z0;
    float fabric=0.;
    int nextJoint=0;
+   // The rebuilt principals carry precomputed secondary weights. These use two
+   // channels formerly reserved for the ensemble's scale and static sunlight.
+   bool familyCast=j==133||j==135||j==136||j==138||j==139||j==140||j==170||j==5||j==132||j==137||j==178||j==179||(j>=76&&j<=78)||
+                   (j>=142&&j<=144)||(j>=147&&j<=149);
+   if(familyCast && part!=15){
+     fabric=rgb.a;
+     nextJoint=int(round(bake.g*255.));
+     if(link==2&&(mat==18||mat==22||part==18)){
+       q.z+=h;
+       familyExpression(q,part,mat,child,veil,f,g,tint);
+       q.z-=h;
+     }
+     if(mat==19||mat==20){
+       // The measured (u,v) panel grid is fixed to the weave, independent
+       // of the two bones driving the silhouette. B carries only 5 light bits.
+       int vb=int(round(bake.b*255.));
+       vec2 uv=vec2(float((nextJoint>>4)+16*(vb&7))/127.,bake.a);
+       nextJoint&=15;
+       lit=pow(float(vb&248)/255.,2.)*2.43;
+       float lampClock=j==133||j==170?151.:j==135?66.:j==136?122.:j==138?0.:j==139?42.:j==140?73.:j==5?0.:j==132?121.:j==137?65.:j==143?98.:j==142||j==144?87.:
+                        j==149?143.:j==147||j==148?126.:75.;
+       delay=lampClock*(1.7/255.)-.22;
+       vTailor=vec3(uv,z);
+       float angle=atan(q.y,q.x+.00001);
+       float billow=sin(1.88*mtime+q.z*5.4+q.y*7.+pace.x)+.31*sin(3.173*mtime-q.z*3.2+q.x*6.);
+       float seat=h>.31?1.:0.;
+       vec3 looseV=vec3(drape.w,bendCloth.xy);
+       float toLeft=curve(-.15,.15,q.y);
+       // Lengthening the outside seam pulls cloth over the flexed elbow.
+       if(part==25||part==24||part==31||part==32){
+         bool scarf=part==25||part==32;
+         vCut=part==24?15:part==25?16:part==31?17:18;
+         float hem=part==24?1.-uv.y:part==31?uv.y:curve(1.365,.78,z);
+         float below=hem*hem*(1.-seat*.78);
+         float side=q.x<0.?-1.:1.;
+         float weight=dtail*(hem*.28+.72*below);
+         vec3 lag=drape.xyz;
+         lag=mix(lag,looseV,.31*hem);
+         float stream=.0045*billow+.0055*sin(4.*uv.x+10.*uv.y+2.34*mtime);
+         // Contact limits. The scarf can slide along a chest but cannot
+         // blow through it when the father comes to a sudden stop.
+         vec3 pull=vec3(.038,.051,.027)*lag+vec3(side*stream,.0075*billow,.006*billow);
+         pull.x=side*max(-.003,side*pull.x+abs(lag.y)*.009);
+         if(part==24){
+           pull*=vec3(.23,.31,.38);
+           float gather=curve(64.49,65.51,nowSec)*curve(68.09,66.96,nowSec)
+                       +curve(70.72,71.45,nowSec)*curve(72.86,72.32,nowSec);
+           float r=length((q.yz-vec2(.095,1.244))*vec2(1.,.87));
+           float pinch=gather*curve(.17,.015,r)*curve(.021,.11,q.x)*float(j==148);
+           q.x+=.013*pinch*sin(77.*r);
+           q.z+=.015*pinch;
+           tint*=1.-.27*pinch;
+         }
+         q+=weight*pull;
+         if(part==32){
+           q.y+=.015*dtail*(.56*billow+lag.y)*curve(.807,.686,z);
+           q.z+=.004*dtail*billow;
+         }
+         tint*=1.-.076*abs(lag.z)*hem;
+       }else if(part==26||part==27){
+         vCut=veil?19:20;
+         float low=curve(.771,.08,uv.y);
+         float ease=ss(abs(drape.w)+.62*abs(bendCloth.x));
+         if(part==26){
+            float flutter=.0046*billow+.014*bendCloth.x+.0061*ease*sin(angle*7.+uv.y*2.);
+            q.y+=low*dtail*flutter;
+            q.x+=.013*low*dtail*drape.w;
+            q.z+=low*dtail*(.013*bendCloth.y+.0054*billow);
+         }else{
+            float lap=curve(.047,.211,q.z)*curve(.46,.31,q.z);
+            q.z+=lap*.0062*g.z*sin(7.*angle+2.5*uv.y);
+            q.x+=.004*lap*looseV.x;
+         }
+       }else if(link==1){
+         vCut=part==28?(child?21:22):part==29?23:part==30?(child?24:25):veil?26:child?11:10;
+         float chest=curve(.986,1.218,z)*curve(1.444,1.36,z);
+         float elastic=curve(1.404,1.141,z)*curve(.821,.98,z);
+         float pull=mix(bendCloth.w,bendCloth.z,toLeft);
+         float diagonal=sin(56.*z+14.*abs(q.y)+drape.x*.73+pull*.75);
+         q.x+=chest*g.z*.0055;
+         float panel=curve(.073,.136,abs(q.y));
+         vec2 outDir=normalize(q.xy+vec2(.001,.001));
+         q.xy+=outDir*dtail*elastic*panel*(.0041*diagonal*(.35+.95*abs(pull))+.003*g.z);
+         float vent=curve(.92,.54,z)*(1.-.89*seat);
+         q.xy+=vent*dtail*(.041*looseV.xy+vec2(.006*billow,.005*g.w));
+         q.z+=vent*.024*dtail*looseV.z;
+         tint*=1.-.062*elastic*panel*(.92-diagonal);
+         if(!veil&&part==1){
+           float restShadow=curve(.107,.047,abs(q.y+.110))*curve(1.48,1.307,z)*curve(.704,.817,z);
+           if(!child)tint*=1.-.239*restShadow;
+           float ventShadow=curve(.018,.001,abs(q.x))*curve(.12,.173,abs(q.y));
+           tint*=1.-.162*ventShadow;
+         }
+       }else if(link==4||link==7||link==3||link==6){
+         vCut=veil?14:child?13:12;
+         int upper=slot*48+((link<6)?9:18);
+         vec4 down=vec4(0.,0.,-1.,0.);
+         vec3 b0=normalize(mounted(upper,down)),b1=normalize(mounted(upper+3,down));
+         float flex=curve(.986,-.632,dot(b0,b1));
+         float rad=uv.x*TAU;
+         float crease=curve(.168,.037,abs(z-(child?1.045:1.063)));
+         float move=(link<6?bendCloth.z:bendCloth.w)*dtail;
+         float furrow=sin(112.*z+1.94*sin(3.*rad+1.16)+flex*2.03+move);
+         float inside=ss(.62+.48*cos(rad));
+         float lift=crease*(.012*flex+.006*move);
+         q.xy+=vec2(cos(rad),sin(rad))*(lift+.007*crease*inside*furrow*(.31+.91*flex));
+         q.z+=.0051*flex*crease*cos(2.*rad+z*57.);
+         tint*=1.-.24*crease*inside*(.45-.55*furrow)*flex;
+       }else if(link==2){
+         if(veil)vCut=mat==20?28:27;
+         else {vCut=3;vTailor=vec3(q.xy,1.650+(z-(child?1.608:1.625))*(child?.924:1.148));}
+       }else if(child) vCut=29;
+     }else if(mat==18||mat==21||mat==22){
+       vTailor=vec3(q.xy,z);
+       vCut=mat==18?(link==2?(child?31:veil?32:33):34):mat==22?(part==17?35:36):link==2?37:38;
+     }
+     if(link==5||link==8){
+       // Finger flexion about the proximal knuckles only.
+       float angle=curve(.17,.25,q.x);
+       float curl=.004;
+       if(j==147||j==149){
+         float hold=curve(71.21,71.59,nowSec)*curve(72.87,72.46,nowSec);
+         curl+=hold*(j==147?.025:.017);
+       }
+       if(j==170||j==138&&link==8||j==140&&link==8)curl+=.033;
+       if(j==133||j==132)curl+=.011*curve(54.95,55.7,T)*curve(56.49,56.05,T);
+       if(j>=76&&j<=78&&link==8){
+         float bite=j==76?12.43:j==77?15.54:14.02;
+         curl+=.023*curve(bite-.88,bite-.59,T)*curve(bite+.37,bite+.028,T);
+         if(j==76)curl+=.032*curve(13.56,14.11,T)*curve(16.87,16.43,T);
+       }else if(j==147&&link==8){
+         curl+=.012*curve(64.85,65.24,T)*curve(65.79,65.43,T);
+       }else if(j==142&&link==8||j==143&&link==5){
+         curl+=.024*curve(72.76,73.09,T)*curve(74.91,74.49,T);
+       }
+       // Use the palm, then the proximal and distal joints. On a narrow
+       // grip the last two phalanges wrap back towards the thumb.
+       float pinch=0.;
+       if(j==142&&link==8)pinch=curve(72.53,73.14,T)*curve(74.91,74.55,T);
+       if(j==143&&link==5)pinch=curve(82.82,83.2,nowSec)*curve(73.88,73.05,T);
+       if(j==148&&link==5)pinch=.069*(curve(64.72,65.54,T)*curve(68.11,66.93,T)+curve(70.91,71.53,nowSec)*curve(72.83,72.52,nowSec));
+       if(pinch>0.){
+         float digit=curve(.136,.197,q.x)*curve(.079,.045,abs(q.y-(link==5?1.:-1.)*(child?.197:veil?.202:.219)));
+         q.z-=.024*pinch*digit;
+         q.x-=.062*pinch*angle;
+       }
+       q.z-=curl*angle;
+       q.x-=curl*.45*angle;
+     }
+   }else
    if(link==2){
      q.z+=h;
      animateFace(q,part,child,veil,f,g,tint);
@@ -677,7 +888,7 @@ void main(){
      enamelRim=mat==3?detail:0.;
    }else if(j==153){
      vec3 berry=vec3(-9.84,5.165,2.166);
-     p=berry+(p-berry)*vec3(1.14,1.14,1.08)*(1.-curve(74.36,74.51,T));
+     p=berry+(p-berry)*vec3(.53,.52,.602)*(1.-curve(74.36,74.51,T));
      if(T>=74.51){gl_Position=vec4(4.,4.,4.,1.);return;}
    }
    if(link!=15)p=org.xyz+org.w*vec3(rot(q.xy,pace.x),q.z);
@@ -688,6 +899,30 @@ void main(){
      int to=slot*48+nextJoint*3;
      p=mix(p,mounted(to,v),fabric);
      no=mix(no,mounted(to,vec4(n,0.)),fabric);
+   }
+   if(familyCast&&part==26){
+     // One continuous skirt is suspended between the knees. Follow the
+     // corresponding shin below each knee and bridge both legs over the
+     // pleat. Pull the cloth up in the middle of a long stride.
+     int left=slot*48+27,right=slot*48+36;
+     float k=curve(.359,.553,z0);
+     float lat=curve(-.154,.154,q.y);
+     float waist=curve(.679,veil?.918:.837,z0);
+     vec3 l=mix(mounted(left+3,v),mounted(left,v),k);
+     vec3 r=mix(mounted(right+3,v),mounted(right,v),k);
+     vec4 vn=vec4(n,0.);
+     vec3 nl=mix(mounted(left+3,vn),mounted(left,vn),k);
+     vec3 nr=mix(mounted(right+3,vn),mounted(right,vn),k);
+     float span0=clamp(length(l-r)-.074,0.,.446);
+     float bridge=4.*lat*(1.-lat);
+     vec3 lower=mix(r,l,lat);
+     lower.z+=.23*span0*bridge*curve(.813,.131,z0);
+     lower.z=max(lower.z,rig[slot*48+2].w+org.z+.051*org.w);
+     float flare=curve(.76,.172,z0)*bridge;
+     lower.xy+=rot(vec2(sign(q.x)*(.014+.07*span0)*flare,0.),pace.x)*org.w;
+     p=mix(lower,p,waist);
+     no=mix(mix(nr,nl,lat),no,waist);
+     tint*=1.-.081*span0*bridge;
    }
    n=normalize(no);
    if(j==5){
@@ -1067,8 +1302,8 @@ void main(){
  if(keepsake>0.||enamelRim>0.){
    float edge=pow(1.-ss(abs(dot(n,normalize(eye-p)))),2.);
    float stripe=.65+.42*ss(dot(n,normalize(vec3(-.37,.22,.9))));
-   col=mix(col,vec3(.013,.56,.53)*stripe+vec3(.19,.28,.28)*edge+.22*col,keepsake);
-   col=mix(col,vec3(1.25,.84,.32)*(.69+edge*.66),enamelRim);
+   col=mix(col,vec3(.009,.244,.227)*stripe+vec3(.08,.191,.185)*edge+.164*col,keepsake);
+   col=mix(col,vec3(.729,.44,.14)*(.69+edge*.66),enamelRim);
  }
  if(mat==38){
    float breeze=curve(4.33,3.962,p.z);
@@ -1080,7 +1315,7 @@ void main(){
   col+=al*vec3(.342,.259,.15)*(.55+.41*n.z);
  }
  if(j==174)col+=al*vec3(.82,.186,.121);
- if(j==153)col=al*(.61+.83*ss(n.z))+vec3(.071,.016,.003);
+ if(j==153)col=al*vec3(.69,.477,.24)*(.638+.743*ss(n.z))+vec3(.016,.002,.001);
  if((j>=142&&j<=144)||(j>=147&&j<=149)||j==5){
    vec3 key=normalize(vec3(-.37,-.48,.82));
    float wrap=ss(dot(n,key)+.15);

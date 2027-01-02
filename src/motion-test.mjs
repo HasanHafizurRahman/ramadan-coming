@@ -87,15 +87,8 @@ for(let [time,slot,hand] of [[65.39,0,'right']]){
  const z=t=>solve(t).at(slot,hand)[2];
  assert(z(time)<z(time-.08)&&z(time)<z(time+.08),'response timing');
 }
-// Check a bent fingertip against the solid top of the post at the dock.
-for(const t of [65.375,65.39]){
- const x=.091+.128,y=-.212,a=-.83,s=.65;
- const q=[-11.78+s*(x*Math.cos(a)-y*Math.sin(a)),
-          -5.44+s*(x*Math.sin(a)+y*Math.cos(a)),.833+s*(.84-.024)];
- const hit=solve(t).move(0,q,8);
- assert(Math.hypot(hit[0]+12.655,hit[1]+5.744)<.084);
- assert(Math.abs(hit[2]-1.397)<.012,'knuckles miss the post');
-}
+// Sample the real weighted fingertip mesh instead of the former single proxy.
+await import('./cast/touch.mjs');
 for(const [time,foot] of [[70.42,'foot-1'],[70.89,'foot1']])
  assert(Math.abs(solve(time).at(1,foot)[2]-.922)<1e-7);
 assert(plants>70&&grips>870);

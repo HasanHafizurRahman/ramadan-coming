@@ -1,3 +1,4 @@
+import {restoreMesh} from '../dist/mesh.mjs';
 // Check anatomical labels, scaled rest positions and expression timing on
 // the final packed geometry.
 import {readFileSync} from 'node:fs';
@@ -6,7 +7,7 @@ import assert from 'node:assert/strict';
 import {pose} from '../dist/rig.mjs';
 import {reaction,reactions,view,uniforms} from '../dist/view.mjs';
 import {upright} from '../dist/portrait.mjs';
-const file=gunzipSync(readFileSync(new URL('../dist/island.dat',import.meta.url)));
+const file=restoreMesh(gunzipSync(readFileSync(new URL('../dist/island.dat',import.meta.url))));
 const count=file.readUInt32LE(4), groups=new Map();
 for(let k=0;k<count;k++){
  const start=16+k*20,i=file[start+7],joint=file[start+15];

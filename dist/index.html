@@ -3,10 +3,9 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#111424"><meta name="description" content="A light by the pond, two knocks and the last boat home. A dialogue-free Ramadan film and an interactive miniature on the banks of a river in Bangladesh.">
 <title>Ramadan Coming · A miniature film</title>
-<script type="module" src="./miniature.mjs?v=15.3" fetchpriority="high"></script>
-<link rel="icon" href="./mark.svg" type="image/svg+xml"><link rel="stylesheet" href="./design.css?v=15.3">
+<script type="module" src="./miniature.mjs?v=16.5" fetchpriority="high"></script>
+<link rel="icon" href="./mark.svg" type="image/svg+xml"><link rel="stylesheet" href="./design.css?v=16.5">
 <link rel="preload" href="./serif.woff" as="font" crossorigin>
-<link rel="preload" href="./island.dat?v=15.3" as="fetch" crossorigin>
 </head><body data-mode="home">
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
 <symbol id="play" viewBox="0 0 24 24"><path d="M6 4.7Q6 3 7.5 3.9l12.4 7.3q1.25.8 0 1.6L7.5 20.1Q6 21 6 19.3Z" fill="currentColor" stroke="none"/></symbol>
@@ -22,30 +21,21 @@
 <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
 <symbol id="camera" viewBox="0 0 24 24"><rect x="2" y="6.5" width="13.2" height="11" rx="2.5"/><path d="M15.2 10.6 21.5 7v10l-6.3-3.6"/></symbol>
 <symbol id="orbit" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="11" ry="4.1" transform="rotate(-25 12 12)"/><circle cx="12" cy="12" r="7.7"/></symbol>
-<symbol id="sliders" viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h4m4 0h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
 </svg>
 <main id="studio">
  <div id="stage" role="region" aria-label="Riverside miniature. Drag to explore from any angle." tabindex="0">
- <picture id="still"><source media="(max-aspect-ratio: 51/100)" srcset="./phone.webp?v=15.3"><source media="(max-aspect-ratio: 9/10)" srcset="./tall.webp?v=15.3"><img src="./first.webp?v=15.3" alt="A lantern-lit miniature village with a turquoise mosque, palms, boats and a jetty under a crescent moon."></picture>
+ <picture id="still"><source media="(max-aspect-ratio: 51/100)" srcset="./phone.webp?v=16.5"><source media="(max-aspect-ratio: 9/10)" srcset="./tall.webp?v=16.5"><img src="./first.webp?v=16.5" alt="A lantern-lit miniature village with a turquoise mosque, palms, boats and a jetty under a crescent moon."></picture>
  <canvas id="model" aria-label="Interactive three-dimensional village"></canvas>
- <div id="flat"><img id="turn" alt="View of the miniature from the selected angle"></div>
+ <div id="flat"><img id="turn" alt="View of the miniature from the selected angle"><video id="visit" muted playsinline webkit-playsinline aria-hidden="true" preload="none"></video></div>
  <div id="places" role="group" aria-label="Explore the village" hidden></div>
  <div id="touch" aria-hidden="true"></div>
  </div>
+ <video id="movie" playsinline webkit-playsinline preload="none" poster="./first.webp?v=16.5" aria-label="Ramadan Coming, a 93-second film without dialogue"></video>
  <audio id="ambience" preload="none" loop src="./night.m4a"></audio>
  <div class="veil"></div>
  <header class="chrome">
   <button id="brand" aria-label="Ramadan Coming home"><img src="./mark.svg" alt=""><span>Ramadan Coming</span></button>
   <nav aria-label="Film options">
-   <div class="quality-wrap">
-    <button id="qualityBtn" class="quality-pill" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="qualityMenu" title="Change graphics quality"><svg><use href="#sliders"/></svg><span id="qualityLabel">High</span></button>
-    <div id="qualityMenu" class="quality-menu" role="menu" hidden>
-     <p class="quality-note">Experiencing lag or slow loading? Switch graphics quality based on your device:</p>
-     <button type="button" role="menuitemradio" data-quality="high" aria-checked="true"><span><strong>High</strong> <small>Original default</small></span><small class="q-desc">Full resolution &amp; reflections</small></button>
-     <button type="button" role="menuitemradio" data-quality="medium" aria-checked="false"><span><strong>Medium</strong> <small>Balanced</small></span><small class="q-desc">Lighter reflections &amp; smoother orbit</small></button>
-     <button type="button" role="menuitemradio" data-quality="low" aria-checked="false"><span><strong>Low</strong> <small>Smooth</small></span><small class="q-desc">Best for older laptops &amp; phones</small></button>
-    </div>
-   </div>
    <button id="about">About</button>
    <button id="volume" class="round" title="Turn sound on" aria-label="Turn sound on"><svg><use href="#mute"/></svg></button>
    <button id="fullscreen" class="round" aria-label="Enter fullscreen" title="Enter fullscreen"><svg><use href="#full"/></svg></button>
@@ -53,42 +43,9 @@
   </nav>
  </header>
  <div class="home-actions chrome">
-  <button id="explore" class="pill main" disabled><svg><use href="#cube"/></svg><span id="exploreText">Explore 3D</span></button>
- </div>
- <aside id="loader" class="loader" aria-live="polite" aria-label="Loading the miniature village">
-  <div class="loader-top">
-   <span class="loader-title"><img src="./mark.svg" alt="" class="loader-moon"><span id="loaderStage">Lighting the riverside village…</span></span>
-   <span id="loaderPct" class="loader-pct">0%</span>
-  </div>
-  <div class="loader-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="loaderBar">
-   <div class="loader-fill" id="loaderFill"></div>
-  </div>
-  <div class="loader-steps" aria-hidden="true">
-   <span data-step="shaders">Shaders</span>
-   <span data-step="download">Village</span>
-   <span data-step="batches">Details</span>
-   <span data-step="upload">Lanterns</span>
-  </div>
-  <div class="loader-bottom">
-   <p id="loaderTip" class="loader-tip">Lights come on around the pond before Fajr…</p>
-   <span id="loaderBytes" class="loader-bytes"></span>
-  </div>
-  <div class="loader-quality">
-   <span>Slow or lagging? Try lower graphics:</span>
-   <div class="q-seg" role="group" aria-label="Graphics quality">
-    <button type="button" data-quality="high" aria-pressed="true">High</button>
-    <button type="button" data-quality="medium" aria-pressed="false">Medium</button>
-    <button type="button" data-quality="low" aria-pressed="false">Low</button>
-   </div>
-  </div>
- </aside>
- <div id="lagTip" class="lag-tip" role="status" aria-live="polite" hidden>
-  <span id="lagTipText">Experiencing lag? Switch graphics for smoother playback:</span>
-  <div class="lag-actions">
-   <button type="button" data-quality="medium">Medium</button>
-   <button type="button" data-quality="low">Low</button>
-   <button type="button" id="lagDismiss" aria-label="Dismiss tip" title="Dismiss">×</button>
-  </div>
+  <form id="directFilm" action="./film.mp4?v=16.5" hidden></form>
+  <button id="watch" type="submit" form="directFilm" class="pill main"><svg><use href="#play"/></svg><span id="watchText">Watch film</span><span class="runtime">1:33</span></button>
+  <button id="explore" class="pill ghost" disabled><svg><use href="#cube"/></svg>Explore 3D</button>
  </div>
  <div class="zoom chrome" aria-label="Camera controls">
    <button id="follow" class="round" title="Follow the film camera in 3D" aria-label="Follow the film camera in 3D" aria-pressed="false" hidden><svg><use href="#camera"/></svg><span id="followLabel">Live tour</span></button>
@@ -98,20 +55,27 @@
  </div>
  <div class="explorer chrome">
   <div class="hint"><svg><use href="#orbit"/></svg><span id="instruction">Tap a ring to visit · Drag to orbit</span></div>
-  <div class="time-controls"><div id="chapters" role="group" aria-label="Places and moments"></div></div>
+  <div class="time-controls"><div id="chapters" role="group" aria-label="Places and moments"></div>
+  <button id="toFilm" class="pill main"><svg><use href="#play"/></svg><span id="returnLabel">Watch film</span></button></div>
+ </div>
+ <div class="transport chrome">
+  <button id="toggle" class="round" aria-label="Pause"><svg><use href="#pause"/></svg></button>
+  <span id="clock">0:00</span><input type="range" min="0" max="93" step=".05" value="0" id="seek" aria-label="Film position" aria-valuetext="0 seconds"><span>1:33</span>
+  <button id="takeOver" aria-label="Explore scene" class="pill ghost"><svg><use href="#cube"/></svg><span>Explore scene</span></button>
  </div>
  <div id="note" role="status" aria-live="polite"></div>
+ <button class="centerPlay round" id="centerPlay" aria-label="Resume film"><svg><use href="#play"/></svg></button>
  <dialog id="credits" aria-label="About the film">
   <button class="round" id="dismiss" aria-label="Close"><svg><use href="#close"/></svg></button>
   <img class="crest" src="./mark.svg" alt="">
   <h1>Ramadan Coming</h1>
   <p class="label">Bangladesh &nbsp; · &nbsp; 93 seconds</p>
   <p>Lights come on around the pond. Rice steams on the veranda as a family eats sehri. At sunset, a boy saves his father a place at iftar and listens for his boat.</p>
-  <p>Follow the lamp by the pond to the family’s veranda. In Explore 3D, tap the rings to find the ducks, the striped bazar awnings and the boy waiting on the jetty. Every stop belongs to the same miniature, built with code.</p>
+  <p>Follow the lamp by the pond to the family’s veranda. In Explore 3D, tap the rings to find the ducks, the striped bazar awnings and the boy waiting on the jetty. Choose Live tour to follow the film camera. Drag at any time to stay with a scene.</p>
   <p class="small">The first lights rise to <em>Wherever We Are, You Are Near</em>. The Fajr azan carries across the pond. At dusk, listen for the boatman’s signal and the reply from the jetty.</p>
-  <p class="small"><strong>Graphics tip:</strong> Starts at original <strong>High</strong> quality. If your device lags or loads slowly, use the quality menu in the top bar to switch to <strong>Medium</strong> or <strong>Low</strong>.</p>
-  <button id="creditExplore" class="pill main"><svg><use href="#cube"/></svg>Explore 3D</button>
+  <p class="small"><a style="color:inherit" rel="noopener" href="./Slicer-Notice.txt" target="_blank">Character source and 3D Slicer licence</a></p>
+  <button id="creditPlay" class="pill main"><svg><use href="#play"/></svg>Watch film</button>
  </dialog>
- <noscript>This miniature needs JavaScript to run the interactive 3D village.</noscript>
+ <noscript>This miniature needs JavaScript. <a href="./film.mp4?v=16.5">Watch the landscape film</a> · <a href="./film-portrait.mp4?v=16.5">Watch the portrait film</a></noscript>
 </main>
 </body></html>

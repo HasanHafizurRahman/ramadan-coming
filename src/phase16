@@ -1,0 +1,52 @@
+#!/bin/bash
+# Offline Phase 16C–E pipeline. All defaults resolve inside the extracted project.
+set -euo pipefail
+cd "$(dirname "$0")"/..
+export RELEASE_ROOT="${RELEASE_ROOT:-$PWD/output}"
+mkdir -p "$RELEASE_ROOT"
+export RELEASE_ROOT="$(realpath "$RELEASE_ROOT")"
+export DELIVER="${DELIVER:-$RELEASE_ROOT/Review}"
+mkdir -p "$DELIVER"
+export DELIVER="$(realpath "$DELIVER")"
+export NODI_RENDERER="${NODI_RENDERER:-$RELEASE_ROOT/screen-nodi}"
+export OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+unset SAMPLES BOARDS HEIGHT FILM
+prepare(){
+  node src/player-build.mjs
+  python3 src/cast/mesh_codec.py decode dist/island.dat "$RELEASE_ROOT/current.bin"
+  mv "$RELEASE_ROOT/current.bin" world.bin
+  bash src/gl
+}
+verify(){
+  python3 src/cast/verify-film.py
+  python3 src/audio-test.py "$DELIVER/Ramadan_16E_Landscape.mp4" "$DELIVER/Ramadan_16E_Portrait.mp4"
+  python3 src/cast/check-preview.py "$DELIVER/Ramadan_16C_Landscape.mp4" "$DELIVER/Ramadan_16D_Comparison.mp4"
+  bash src/test
+}
+case "${1:-check}" in
+ check) bash src/test ;;
+ prepare) prepare ;;
+ fit)
+  # Refit the 95 supporting placements with the same calibrated family lighting.
+  python3 src/cast/village.py --out "$RELEASE_ROOT/refit.bin"
+  python3 src/cast/mesh_codec.py encode "$RELEASE_ROOT/refit.bin" "$RELEASE_ROOT/mesh.dat"
+  mv "$RELEASE_ROOT/refit.bin" world.bin
+  mv "$RELEASE_ROOT/mesh.dat" dist/island.dat
+  node src/player-build.mjs
+  python3 src/cast/check-ensemble.py
+  ;;
+ compare) prepare; python3 src/cast/compare.py; python3 src/cast/clean-study.py ;;
+ stills) prepare; python3 src/cast/stills.py ;;
+ film) prepare; python3 src/cast/feature.py; python3 src/cast/finish-feature.py; python3 src/cast/verify-film.py ;;
+ verify) verify ;;
+ all)
+  prepare
+  python3 src/cast/feature.py
+  python3 src/cast/finish-feature.py
+  python3 src/cast/compare.py
+  python3 src/cast/clean-study.py
+  python3 src/cast/stills.py
+  verify
+  ;;
+ *) echo 'Use bash src/phase16 [check|prepare|fit|film|compare|stills|verify|all]'; exit 2 ;;
+esac

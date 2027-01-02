@@ -18,7 +18,7 @@ const ids=Array.from(html.matchAll(/\bid="(\w+)"/g),m=>m[1]);
 assert(!ids.includes('aspect'));
 const version=html.match(/src="\.\/miniature\.mjs\?v=([\d.]+)"/)?.[1];
 assert(version);
-for(const name of ['design.css','film.mp4','first.webp','phone.webp','tall.webp']){
+for(const name of ['design.css','film.mp4','film-portrait.mp4','first.webp','phone.webp','tall.webp']){
  assert(html.includes('./'+name+'?v='+version+'"'),name+' has the wrong release key');
 }
 assert(html.includes('action="./film.mp4?v='+version+'"'));
@@ -36,7 +36,8 @@ for(const [w,h] of [[1360,768],[390,850]]){
   const event=new Event('submit',{cancelable:true});
   el.directFilm.onsubmit(event);
   assert(event.defaultPrevented);
-  assert.equal(el.movie.src,'./film.mp4?v='+version);
+  assert.equal(el.movie.src,(w<h?'./film-portrait.mp4?v=':'./film.mp4?v=')+version);
+  assert(el.movie.poster.includes(w<h?'tall.webp':'first.webp'));
   assert(!el.movie.paused);
   assert.equal(document.body.dataset.mode,'film');
   el.exit.onclick();

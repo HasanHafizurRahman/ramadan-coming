@@ -1,3 +1,4 @@
+import {restoreMesh} from '../dist/mesh.mjs';
 // Local integration checks of the layout shared between JavaScript and OpenGL ES.
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -6,7 +7,7 @@ import {duration,cutIn,runTime,uniforms,home,view,shots,reactions,weather} from 
 import {openWorld} from '../dist/river.mjs';
 const dir=new URL('../dist/',import.meta.url);
 const read=name=>readFile(new URL(name,dir));
-const model=gunzipSync(await read('island.dat'));
+const model=restoreMesh(gunzipSync(await read('island.dat')));
 const [id,N,count,simple]=new Uint32Array(model.buffer,model.byteOffset,4);
 assert.equal(id,0x4e4f4449);assert.equal(16+20*N+count*4,model.length);
 assert.ok(simple>0&&simple<count);
@@ -118,8 +119,8 @@ for(const [i,ch] of chapters.entries()){
   assert(uniforms(ch.time,aspect,focusPose(i,aspect<1)).every(Number.isFinite));
  }
 }
-for(const p of ['river.m4a','night.m4a','market.m4a','kitchen.m4a','lane.m4a','pond.m4a','field.m4a','courtyard.m4a','film.mp4']){
+for(const p of ['river.m4a','night.m4a','market.m4a','kitchen.m4a','lane.m4a','pond.m4a','field.m4a','courtyard.m4a','film.mp4','film-portrait.mp4']){
  const data=await read(p);
  assert(data.length<25000000 && data.length>5000 && data.toString('ascii',4,8)==='ftyp');
 }
-console.log('Responsive views and landscape media OK');
+console.log('Responsive views and both film formats OK');

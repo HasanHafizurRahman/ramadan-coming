@@ -1,277 +1,217 @@
 # Ramadan Coming
 
-A **lightweight, interactive WebGL 2 riverside village** set in Bangladesh — originally paired with a 93-second dialogue-free miniature film.
+A miniature film about a family waiting for iftar in a riverside village in Bangladesh. Phase 16C–E follows the boy from the sehri mat to the jetty and back to his family.
 
-Lights come on around a pond before Fajr. A pot of rice steams on the veranda as a family gathers for sehri. At sunset, a boy saves his father a place at iftar and listens for his boat.
+## Watch
 
-**Live demo:** [https://hasanhafizurrahman.github.io/ramadan-coming/](https://hasanhafizurrahman.github.io/ramadan-coming/)
+Open the [comparison](Review/Ramadan_16D_Comparison.mp4) to see the original cast above the new one. Each take uses the same lens, focus, light, shutter and camera movement. The [clean study](Review/Ramadan_16C_Landscape.mp4) gives the new performance the whole screen. Both run for 12.5 seconds and use a closer camera than the full film.
 
-| Mode | Graphics Default | Quality Options | Size (`dist/`) | Deployment |
-|---|---|---|---|---|
-| Interactive WebGL 2 + static fallback | **High** (Original) | High · Medium · Low | ~42.8 MB *(no video)* | GitHub Pages CI/CD |
+| Start in the study | Moment in the film | What to watch |
+| --- | --- | --- |
+| 0.00 s | 00:08 · Sehri | The boy looks up before his head turns. Each person takes a bite at a different time. |
+| 4.25 s | 01:00 · The signal | His fingertips lift off the mooring post, tap the wood and rise again. |
+| 6.50 s | 01:06 · Homecoming | His father bends with the impact, holds him with one hand and pats him with the other. |
+| 9.50 s | 01:20 · Iftar | The three pairs of hands move at slightly different times as the family settles for dua. |
 
-Both the film and the explorable village share the **same geometry, shaders, and animation clock**. See [src/story.md](src/story.md) for the full shot list and recording cues.
+The two full movies run for **1 minute 33 seconds**, with 2,232 frames each at 24 fps. The portrait camera has its own framing throughout. Both follow the same edit and share the approved stereo audio stream. The two unlabelled masters are separate downloads. This archive includes the complete [portrait](dist/film-portrait.mp4) and [landscape](dist/film.mp4) web editions.
 
----
+| Orientation | Master | Web edition |
+| --- | --- | --- |
+| Portrait | 720 × 1280 | 540 × 960 |
+| Landscape | 1280 × 720 | 960 × 540 |
 
-## Contents
+## Explore the village
 
-- [Quick Start](#quick-start)
-- [Film & Story Overview](#film--story-overview)
-- [Key Moments & Timestamps](#key-moments--timestamps)
-- [Controls & Modes](#controls--modes)
-- [Repository Map](#repository-map)
-- [Editing a Shot & Timing](#editing-a-shot--timing)
-- [Rebuild the Master](#rebuild-the-master)
-- [Soundscape & Verification](#soundscape--verification)
-- [Technical Craft (Phase 15)](#technical-craft-phase-15)
-- [Set, Wardrobe & World](#set-wardrobe--world)
-- [Publishing](#publishing)
-- [References & Licenses](#references--licenses)
+Extract the entire folder. Inside `Ramadan_Coming`, run `python3 serve.py` on macOS or Linux, or `py serve.py` on Windows. A browser opens at [localhost](http://127.0.0.1:8000/). Press Ctrl+C in the terminal to stop the preview. Python 3 is sufficient for this step.
 
----
+- **Watch film** chooses a movie when playback starts. Hold a phone upright for portrait or turn it sideways for landscape.
+- **Explore 3D** lets you drag around the village. Tap a ring to visit a place. Choose **Live tour** to follow the film camera and drag to take control again.
+- The live scene uses WebGL 2. Devices without the required graphics or decompression support can use the rendered views. The package includes 24 chapter views, three covers and 600 views around the island.
 
-## Quick Start
+The static site is the contents of `dist`. Keep its paths, asset names and notices together. A static host should serve JavaScript modules, byte ranges for media and the binary scene unmodified. Keep the working files and the original recordings in `inputs` private. This archive does not publish anything.
 
-No build step, package manager, or external service is required to watch the film or explore the village. Run the local server from the project root using Python 3:
+## What changed
 
-```sh
-python3 serve.py
+**16C · Performance.** The boy glances at his parents and shifts his balance for the run. His father braces, catches him and relaxes into the embrace. The parents and child have separate timings for looking, breathing, eating and praying. The rig samples absolute time so seeking back to the jetty replays the same contact.
+
+**16D · Comparison.** Both takes use the same 300 camera samples. The original take uses the approved pre-16 geometry, shaders and performance. The second take shows the new family in the finished village. These closer views make it easier to judge the eye lines, sleeves and hands.
+
+**16E · Villagers.** The updated scene retains the 14 family appearances and refits 95 additional placements. Some people recur in several locations. The bake keeps the existing scenery, props and their lighting. Nearby figures retain more facial geometry. Distant figures use lighter versions of the same dressed meshes.
+
+These are stylized miniature figures. The folds use joint weights and delayed motion. Close views may reveal fabric intersections or a small gap as a hand settles. The live player has automated coverage for its controls, camera, orientation and scene loading. Live playback in a browser could not be confirmed here.
+
+## Make changes
+
+| To change | Start with |
+| --- | --- |
+| Eye lines, breathing, expression | `dist/performance.mjs` |
+| Feet, reach, hands and contact | `dist/rig.mjs`, `dist/land.vert` |
+| Clothing, hair and skin | `dist/tailoring.mjs`, `dist/land.frag`, `src/cast/weaving.py` |
+| Supporting roles and positions | `src/cast/village.py`, `src/cast/marks.txt` |
+| Film cameras and depth of field | `dist/view.mjs`, `src/optics.mjs` |
+| Review cameras and captions | `dist/study.mjs`, `src/cast/compare.py` |
+| Site interface and film selection | `dist/studio.mjs`, `dist/assets.mjs`, `dist/index.html` |
+
+After editing a browser module, run `node src/player-build.mjs` to refresh the combined player. The editable files remain alongside the generated bundle.
+
+## Rebuild and verify
+
+Use a working copy. For the existing model the Linux pipeline uses Bash, Python 3.12, Node 24, g++, EGL, OpenGL ES 3 and FFmpeg 7 with ffprobe, libx264, libwebp, drawtext and ebur128. Mesa llvmpipe works on CPU. For a full scenery bake, the separate `src/build` script also needs OpenMP and Embree 4.
+
+Check an untouched extraction with `sha256sum -c SHA256SUMS.txt`. In a Python virtual environment, install the pinned packages and run the project checks.
+
+```bash
+python3 -m pip install -r src/cast/requirements.txt
+bash src/phase16 check
 ```
 
-On Windows, you can also use:
+From the same folder, use the commands below as needed. The render steps write working files to `output` and high-quality exports to `output/Review`. They update the matching media in `dist` and leave the supplied top-level `Review` folder alone.
 
-```sh
-py serve.py
+| Command | Result |
+| --- | --- |
+| `bash src/phase16 prepare` | Refresh the player, decode the scene to `world.bin` and compile the renderer. |
+| `bash src/phase16 fit` | Refit the supporting cast from `src/cast/16B.dat` with the existing wardrobe and check the geometry. |
+| `bash src/phase16 compare` | Render the two studies and check their timing and sound. |
+| `bash src/phase16 film` | Render the full films, copy the approved audio, make both web movies and check each export. |
+| `bash src/phase16 stills` | Regenerate the chapter, cover and orbit pictures. |
+| `bash src/phase16 verify` | Check the rebuilt movies, audio, review clips, cameras, scene, contact and player. |
+| `bash src/phase16 all` | Render and check the complete set from the current scene. |
+
+The film renders in 27 sections per orientation. Running the command again resumes completed sections. For a new edit, set `export RELEASE_ROOT="$PWD/output/revision2"` before rendering so no section or cached study frame comes from an earlier version. Use `export PER_GATE=1` to reduce concurrent film workers on a low-memory machine. A partially rendered batch of stills can resume with `STILL_RESUME=1 bash src/phase16 stills` if the scene has not changed.
+
+The shipped geometry is ready for animation and camera edits. `src/cast/16B.dat` preserves the family and their lighting. `src/cast/original` contains the earlier geometry and alternate shaders used in the comparison. [Phase 15 notes](Phase15.md), `src/release` and `src/cast/rebuild` document previous stages. Use `src/phase16` for this edition.
+
+## Sound and credits
+
+The 93-second mix in `inputs/approved.m4a` comes from the approved film. The two studies share the previously approved short mix in `inputs/study.m4a`. The supplied recordings are retained for editing and verification. Both editions of the film keep the original audio packets.
+
+The family and villagers use modified portions of the 3D Slicer orientation marker in `inputs/Human.vtp`. Manrope and Cormorant Garamond are bundled with their font notices. The character attribution and terms below also appear in the [site notice](dist/Slicer-Notice.txt).
+
+```text
+Ramadan Coming · Phase 16C–E
+Modified character geometry
+
+The family and villagers use modified portions of the Human.vtp orientation
+marker distributed with 3D Slicer 5.12.4. This is an adaptation for a
+miniature film. The fitting, costumes, surface colours, articulation,
+expressions and motion were created or adjusted for this production.
+The original orientation marker is available in the 3D Slicer distribution
+under share/Slicer-5.12/OrientationMarkers/Human.vtp.
+
+The terms below apply to the Slicer material.
+
+All or portions of this licensed product (such portions are the "Software") have been obtained under license from The Brigham and Women's Hospital, Inc. and are subject to the following terms and conditions:
+
+PART B. DOWNLOADING AGREEMENT - License from Brigham with Right to
+Sublicense ("Software License").
+
+1. As used in this Software License, "you" means the individual
+   downloading and/or using, reproducing, modifying, displaying and/or
+   distributing the Software and the institution or entity which
+   employs or is otherwise affiliated with such individual in
+   connection therewith. The Brigham and Women's Hospital,
+   Inc. ("Brigham") hereby grants you, with right to sublicense, with
+   respect to Brigham's rights in the software, and data, if any,
+   which is the subject of this Software License (collectively, the
+   "Software"), a royalty-free, non-exclusive license to use,
+   reproduce, make derivative works of, display and distribute the
+   Software, provided that:
+
+(a) you accept and adhere to all of the terms and conditions of this
+Software License;
+
+(b) in connection with any copy of or sublicense of all or any portion
+of the Software, all of the terms and conditions in this Software
+License shall appear in and shall apply to such copy and such
+sublicense, including without limitation all source and executable
+forms and on any user documentation, prefaced with the following
+words: "All or portions of this licensed product (such portions are
+the "Software") have been obtained under license from The Brigham and
+Women's Hospital, Inc. and are subject to the following terms and
+conditions:"
+
+(c) you preserve and maintain all applicable attributions, copyright
+notices and licenses included in or applicable to the Software;
+
+(d) modified versions of the Software must be clearly identified and
+marked as such, and must not be misrepresented as being the original
+Software; and
+
+(e) you consider making, but are under no obligation to make, the
+source code of any of your modifications to the Software freely
+available to others on an open source basis.
+
+2. The license granted in this Software License includes without
+   limitation the right to (i) incorporate the Software into
+   proprietary programs (subject to any restrictions applicable to
+   such programs), (ii) add your own copyright statement to your
+   modifications of the Software, and (iii) provide additional or
+   different license terms and conditions in your sublicenses of
+   modifications of the Software; provided that in each case your use,
+   reproduction or distribution of such modifications otherwise
+   complies with the conditions stated in this Software License.
+
+3. This Software License does not grant any rights with respect to
+   third party software, except those rights that Brigham has been
+   authorized by a third party to grant to you, and accordingly you
+   are solely responsible for (i) obtaining any permissions from third
+   parties that you need to use, reproduce, make derivative works of,
+   display and distribute the Software, and (ii) informing your
+   sublicensees, including without limitation your end-users, of their
+   obligations to secure any such required permissions.
+
+4. The Software has been designed for research purposes only and has
+   not been reviewed or approved by the Food and Drug Administration
+   or by any other agency. YOU ACKNOWLEDGE AND AGREE THAT CLINICAL
+   APPLICATIONS ARE NEITHER RECOMMENDED NOR ADVISED. Any
+   commercialization of the Software is at the sole risk of the party
+   or parties engaged in such commercialization. You further agree to
+   use, reproduce, make derivative works of, display and distribute
+   the Software in compliance with all applicable governmental laws,
+   regulations and orders, including without limitation those relating
+   to export and import control.
+
+5. The Software is provided "AS IS" and neither Brigham nor any
+   contributor to the software (each a "Contributor") shall have any
+   obligation to provide maintenance, support, updates, enhancements
+   or modifications thereto. BRIGHAM AND ALL CONTRIBUTORS SPECIFICALLY
+   DISCLAIM ALL EXPRESS AND IMPLIED WARRANTIES OF ANY KIND INCLUDING,
+   BUT NOT LIMITED TO, ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR
+   A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL
+   BRIGHAM OR ANY CONTRIBUTOR BE LIABLE TO ANY PARTY FOR DIRECT,
+   INDIRECT, SPECIAL, INCIDENTAL, EXEMPLARY OR CONSEQUENTIAL DAMAGES
+   HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY ARISING IN ANY WAY
+   RELATED TO THE SOFTWARE, EVEN IF BRIGHAM OR ANY CONTRIBUTOR HAS
+   BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES. TO THE MAXIMUM
+   EXTENT NOT PROHIBITED BY LAW OR REGULATION, YOU FURTHER ASSUME ALL
+   LIABILITY FOR YOUR USE, REPRODUCTION, MAKING OF DERIVATIVE WORKS,
+   DISPLAY, LICENSE OR DISTRIBUTION OF THE SOFTWARE AND AGREE TO
+   INDEMNIFY AND HOLD HARMLESS BRIGHAM AND ALL CONTRIBUTORS FROM AND
+   AGAINST ANY AND ALL CLAIMS, SUITS, ACTIONS, DEMANDS AND JUDGMENTS
+   ARISING THEREFROM.
+
+6. None of the names, logos or trademarks of Brigham or any of
+   Brigham's affiliates or any of the Contributors, or any funding
+   agency, may be used to endorse or promote products produced in
+   whole or in part by operation of the Software or derived from or
+   based on the Software without specific prior written permission
+   from the applicable party.
+
+7. Any use, reproduction or distribution of the Software which is not
+   in accordance with this Software License shall automatically revoke
+   all rights granted to you under this Software License and render
+   Paragraphs 1 and 2 of this Software License null and void.
+
+8. This Software License does not grant any rights in or to any
+   intellectual property owned by Brigham or any Contributor except
+   those rights expressly granted hereunder.
+
+PART C. MISCELLANEOUS
+
+This Agreement shall be governed by and construed in accordance with
+the laws of The Commonwealth of Massachusetts without regard to
+principles of conflicts of law. This Agreement shall supercede and
+replace any license terms that you may have agreed to previously with
+respect to Slicer.
+
 ```
-
-Then open [http://127.0.0.1:8000/](http://127.0.0.1:8000/).
-
-| Flag | Purpose |
-|---|---|
-| `--port 8001` | Serve on a custom port |
-| `--no-browser` | Print the URL without opening a browser |
-
-Stop the server with `Ctrl+C`. You can also play `dist/film.mp4` directly in any video player.
-
----
-
-## Film & Story Overview
-
-The opening is a single continuous moving shot: the camera descends from the crescent moon and stars, follows the first lights to the pond, stays wide enough to frame the family on the veranda, climbs along the steps and water toward the minaret, and returns to the same house in daylight. A turn over the roof reveals how the jetty aligns with the mosque. The boat approaches to the left of the landing as the boy and his father wave, and the camera eases back toward the edge of the miniature island. The **first cut arrives at 32 seconds**.
-
-Visual threads tie dawn and dusk together:
-- The **boatman** wears a red checked *gamcha*; his **son** wears golden yellow / ochre.
-- The **turquoise enamel cup** appears at sehri, waits at the empty place at iftar, and is drawn close once the father returns.
-- Just before iftar, the cyclist stops, the cook lowers his skimmer, and the last wind moves through the paddy before the closing pullback reveals the whole island under the title.
-
----
-
-## Key Moments & Timestamps
-
-The **film clock** starts at `0.00s`. The **village clock** starts at `5.00s` and stops at `98.00s`. Add **5 seconds** to any film timestamp when working with camera rails, renderer commands, chapter markers, sound mixing, or performance cues.
-
-| Film Time | Event |
-|---|---|
-| `00:00.00` | Nasheed begins from its quiet lead-in (first `1.56s` has no added effects) |
-| `00:06.00` | Rice pot lid lifts on the veranda |
-| `00:07.43` | Father takes a bite |
-| `00:09.02` | Child takes a bite |
-| `00:10.25` | Turquoise cup visible at sehri |
-| `00:10.54` | Mother takes a bite |
-| `00:11.48` | Enamel cup resonance (1st) |
-| `00:12.07` | Fajr call (azan) begins |
-| `00:32.00` | First cut in the film |
-| `00:44.62` | Market trays detail shot (`44.625s–46.00s`) |
-| `00:50.73` | Gift changes hands in the lane |
-| `00:52.83` | Boy sets his father's turquoise cup at the mat (2nd resonance) |
-| `00:58.96` | Two boat knocks (`58.96s`, `59.29s`) |
-| `01:00.39` | Boy's answering tap on the jetty |
-| `01:06.00` | Father and son embrace (`01:06.00–01:07.50`) |
-| `01:09.00` | Matching 60 frames showing the same place at the mat now occupied |
-| `01:10.00` | Family raises palms for dua (`01:10.00–01:11.50`) |
-| `01:14.17` | Silence of ambient effects; nasheed only (`01:14.17–01:16.33`) |
-| `01:17.29` | Enamel cup resonance (3rd) |
-| `01:19.40` | First date changes hands |
-| `01:21.50` | Prayer and final pullback begin |
-
----
-
-## Controls & Modes
-
-- **Explore 3D** —
-  - Drag to orbit
-  - Pinch or scroll to zoom
-  - Two fingers or `Shift` + drag to pan
-  - Double-tap to return to the wide view
-  - Choose any of **12 places and moments** (tap again to replay)
-  - Four luminous rings in the wide view jump directly to the **veranda**, **pond**, **bazar**, and **jetty**
-- **Graphics quality switcher (`High` / `Medium` / `Low`)** — Starts at original **High** quality. If you experience lag or slow loading, switch to **Medium** (balanced) or **Low** (smooth) from the top-bar menu, the loading panel, or the dismissible lag tip. Your choice is saved in `localStorage`.
-- **Lantern-lit loading bar** — Streams `island.dat` with live percentage, MB progress, 4 milestones (`Shaders` · `Village` · `Details` · `Lanterns`), and rotating story notes while shaders compile in parallel.
-- **Fallback mode** — Devices without WebGL 2 or decompression support receive pre-rendered views with zoom and pan (narrow-screen stills live in `dist/portrait/`).
-
-### Keyboard Shortcuts
-
-| Key | Action |
-|---|---|
-| `Space` | Toggle playback |
-| `M` | Toggle sound |
-| `F` | Toggle fullscreen |
-| `Escape` | Return home |
-
----
-
-## Repository Map
-
-| Path | Description |
-|---|---|
-| `dist/` | Publishable web build, bundled player (`miniature.mjs`), shaders, audio loops, orbit stills, and `film.mp4` |
-| `dist/view.mjs` | Camera rails, lens widths, bearing/elevation, and `stageTime` clock mapping |
-| `dist/rig.mjs` | Skeletal animation and prop gesture targets |
-| `dist/performance.mjs` | Gaze, eyelids, brows, jaw, cheeks, and posture cues |
-| `dist/tailoring.mjs` | 6-sample cloth inertia and secondary motion history |
-| `dist/land.vert` / `dist/land.frag` | World shading, joint bending, garment patterns, and local lighting |
-| `dist/sky.frag` / `dist/river.frag` / `dist/post.frag` | Sky glow, stars, crescent, water wakes, steam, fireflies, and motion blur |
-| `dist/visibility.mjs` | Frustum culling for background groups in the browser |
-| `src/*.hpp` | Procedural C++ miniature geometry (`people`, `sculpt`, `animals`, `botany`, `lights`, `food`, `utensils`, `sehri`, `kitchen`, `handmade`, `life`, `delta`, `details`, `mini`) |
-| `src/optics.mjs` | Focus travel, aperture, and shutter sampling |
-| `src/sound.py` / `src/mixing.py` / `src/master.py` | Procedural foley, nasheed/azan mixing, loudness targeting, and mastering |
-| `src/release` | Build orchestrator for checks, sampling, mixing, rendering, grading, and verification |
-| `src/verify.py` / `src/audio-test.py` / `src/lamps-test.py` | Automated picture, cut, audio, and packed-model tests |
-| `src/story.md` | Full shot list and recording cues |
-| `serve.py` | Zero-dependency local HTTP server with byte-range MP4 seeking |
-| `inputs/` | Private supplied recordings *(git-ignored; do not publish)* |
-
----
-
-## Editing a Shot & Timing
-
-1. Open `dist/view.mjs` and find the rail containing your shot's time interval. Each row specifies time, bearing, elevation, frame width at focus, world target `(x, y, z)`, lens, and phone exploration view. Separate rails represent cuts.
-2. Adjust focus travel and aperture in `src/optics.mjs`. At 24 fps, the shutter samples the camera ±10 ms around frame time (clipped to the current shot). `dist/post.frag` uses depth and those two samples for motion blur on export.
-3. Rebuild the bundled player and preview a single ungraded frame:
-
-```sh
-node src/player-build.mjs
-bash src/release sample 62.41
-```
-
-This writes `output/sample.png`. Edit the individual modules rather than `dist/miniature.mjs`, which is overwritten by the build. Only a full film render updates `dist/film.mp4`.
-
-> **Clock conversion:** In `dist/view.mjs`, `stageTime` maps village time (`5–98s`) onto the earlier `80s` scene cues so arrival and prayer breathe without changing wind or breathing speed (e.g., `74 → 71.5`, `82.85 → 71.68`, `86.5 → 75`, `98 → 80`). Check timing edits with:
->
-> ```sh
-> node src/continuity-test.mjs
-> node src/motion-test.mjs
-> ```
-
----
-
-## Rebuild the Master
-
-The included baked model is ready for camera or sound edits. The native render was tested on Linux with:
-- Bash, GCC, gzip, Mesa (surfaceless EGL + OpenGL ES 3)
-- Node 24, Python 3.12
-- FFmpeg 7.1 (`ffprobe`, `libx264`, `AAC`, `libwebp`, `drawtext`, `loudnorm`, `ebur128`)
-- Embree 4 and OpenMP *(only if rebaking the C++ model)*
-
-```sh
-python3 -m venv .venv
-. .venv/bin/activate
-python3 -m pip install -r requirements.txt
-bash src/release check
-bash src/release sample 62.41
-bash src/release all
-```
-
-Allow several GB of free space. Outputs:
-- **Master:** `output/Ramadan_Coming_Final_Landscape.mp4` (`1280×720`, 24 fps, stereo AAC 256 kbps)
-- **Web copy:** `dist/film.mp4` (`960×540`, 24 fps, stereo AAC 160 kbps)
-
-### Common Release Commands
-
-| Task | Command |
-|---|---|
-| Run with a single worker on a smaller machine | `WORKERS=1 bash src/release all` |
-| Resume an interrupted render (unchanged scene/shaders/camera) | `RESUME=1 bash src/release all` |
-| Rebake C++ geometry & lighting, then rebuild everything | `REBAKE=1 bash src/release all` |
-| Refresh site stills from the cached model | `bash src/release stills` |
-| Reuse approved audio on a fresh visual edit | `bash src/keep-mix /path/to/master.mp4 /path/to/site.mp4` |
-| Rebuild and test only the stereo mix | `bash src/release mix` |
-| Rebuild with isolated voice stems saved locally | `STEMS=1 bash src/release mix` |
-| Update audio after a full build without re-rendering frames | `bash src/release remix` |
-| Start an audio edit from a downloaded master | `bash src/release remix "/path/to/Ramadan_Coming_Final_Landscape.mp4"` |
-| Decode both exports and verify duration, cuts, audio, and site | `bash src/release verify` |
-
-Optional environment overrides: `RELEASE_ROOT` (output directory), `NASHEED_CLIP`, `FAJR_CLIP`, and `TITLE_FONT`.
-
----
-
-## Soundscape & Verification
-
-- **`src/sound.py`** synthesizes river ripples, birds, insects, props, answering boat taps, enamel cup resonances, and the 8 exploration ambience loops.
-- **`src/mixing.py`** starts the nasheed from its beginning, cues the azan, balances kitchen sounds beneath the singing, and checks isolated tracks for gaps or overlaps. There is no continuous wind track.
-- **`src/master.py`** measures loudness and applies fixed gain. The 8 exploration loops target **−28.4 LUFS** before player gain and crossfade smoothly across locations; starting the film mutes the exploration mixer.
-- **`src/audio-test.py`** compares the opening against the supplied MP3 at its original timestamps and measures both stereo and mono-folded outputs.
-
-### Test Suite
-
-| Test | What it checks |
-|---|---|
-| `node src/tailoring-test.mjs` | Cloth inertia response and bidirectional seeking |
-| `node src/homecoming-test.mjs` | Camera direction, landing overlap, foot placement, hug support, cup contact, and final four cuts |
-| `node src/angles-test.mjs` | Non-WebGL fallback across all 600 angles and 24 chapter views |
-| `src/lamps-test.py` | Glass materials and switch-on timings in the packed model |
-| `src/verify.py` | Full decode of both MP4 exports, cuts, final title, frame count, and stereo channels |
-| `bash src/release check` | Runs the complete project check suite |
-
-To verify delivered file integrity before editing:
-
-```sh
-sha256sum -c SHA256SUMS.txt
-```
-
----
-
-## Technical Craft (Phase 15)
-
-- **15A · Body movement** — The family braces against the mat while reaching for food; shoulders lead, fingers curl, and the head meets the bite. Footsteps on the jetty have individual landing times. Every pose is a pure function of a single clock value so it scrubs cleanly in either direction.
-- **15B · Clothing & village life** — Six samples over the last 330 ms drive inertia and bending on the father's red gamcha, son's panjabi, and mother's shawl while keeping seated folds pinned. Eight extra vectors at the end of each pose are shared between the browser player and native renderer. Supporting villagers run on separate clocks (`23` walkers, `9` stall figures, `25` diners, `30` worshippers).
-- **15C · Continuous camera** — Follows the ducks to the steps, lingers over the reading, clears the canopy, and looks downriver with an ~18° bearing shift between the reading and the father's wave, keeping the veranda and landing framed together.
-- **15D · The place at the mat** — Tracks the turquoise cup from sehri to the empty spot at `00:52.83` and to the occupied mat from `01:09.00`. The final `6.25s` give the father time to draw the cup close, acknowledge his son, and accept the date.
-- **15E · Quiet soundscape** — Minimal, isolated foley layered beneath the supplied nasheed, with distinct wooden knocks (`00:58.96`, `00:59.29`, `01:00.39`) and resonant enamel contacts (`00:11.48`, `00:52.83`, `01:17.29`).
-- **15F · Light & surfaces** — Distinct material highlights for pan, glass, jilapi, dates, fish, rice, cotton, satin, wood grain, and earthen contact shadows. Soft lantern halos use two warm bloom sizes; steam thins as it rises, and fireflies pulse at dusk.
-
----
-
-## Set, Wardrobe & World
-
-- **People (`src/people.hpp`, `src/sculpt.hpp`)** — Stylized miniature proportions with continuous ring-derived normals on soft forms and face normals on hard architecture. Adults and children use distinct rigs, joint-blended elbows, fitted shawls, stitched prayer caps, and rest-pose garment UVs that prevent pattern swimming.
-- **Animals (`src/animals.hpp`)** — Adult duck, downy ducklings, kitchen cat, and village dog with waterline offsets, distance-driven strides, and fur/down anchored directly to the resting mesh.
-- **Food & utensils (`src/food.hpp`, `src/utensils.hpp`, `src/sehri.hpp`, `src/kitchen.hpp`)** — Jilapi coils, crimped singara, crisp piyaju, dates, chickpeas, coriander, rice, fish in jhol, dal, bhorta, halved egg, cucumber, and enamel settings with curved rims.
-- **Lamps (`src/lights.hpp`)** — `hilal` (crescent), `tara` (folded star), and `misbah` (six-sided lantern), placed via `festoon` around the pond, mosque, lane, and river. Fixed diffuse scenery is quantized to 64 intensity levels to keep the compressed model under 25 MB.
-- **Botany & village detail (`src/botany.hpp`, `src/details.hpp`, `src/handmade.hpp`, `src/life.hpp`, `src/delta.hpp`)** — Wind-animated paddy, bank grass, reeds, lily pads, duck wakes, sandals, laundry, awnings, earthen stove, citrus, and bicycle.
-
----
-
-## Publishing & CI/CD
-
-This repository deploys `dist/` automatically to **GitHub Pages** via [deploy-pages.yml](.github/workflows/deploy-pages.yml) on every push to `main` (and supports manual runs via `workflow_dispatch`):
-
-1. **CI checks** — Verifies `dist/miniature.mjs` matches `src/player-build.mjs --check`, runs `node src/visibility-test.mjs`, and checks required assets (`dist/index.html`, `dist/miniature.mjs`, `dist/island.dat`, `dist/.nojekyll`).
-2. **CD deploy** — Uploads `dist/` as a Pages artifact and publishes it to `https://hasanhafizurrahman.github.io/ramadan-coming/`.
-
-> **One-time setup:** In GitHub, open **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
-
-- **Publish only the contents of `dist/`**, preserving relative paths.
-- Keep `inputs/` private — the web player uses only the eight environmental loops.
-- Before shipping a new visual cut, bump the matching `?v=` query strings in `dist/index.html` together so returning viewers receive synchronized assets and orbit images.
-
----
-
-## References & Licenses
-
-- Typography licenses for **Cormorant Garamond** and **Manrope** are included in `dist/cormorant-garamond-OFL.txt` and `dist/manrope-OFL.txt`.
-- Visual and technical references (no runtime dependencies):
-  - [GLSL studies](https://github.com/gokayfem/glsl-studies)
-  - [Cinematic scene guide](https://github.com/michaelheina/threejs-cinematic-skill-for-agents)
-  - [animaJS](https://github.com/maxliebscher/animaJS)

@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export LP_NUM_THREADS=2 MS=4 FILM=1
+stills="$STUDY_ROOT/wardrobe"
+mkdir -p "$stills" "$DELIVER"
+for label in before after;do
+ folder="$PWD"
+ if [[ "$label" == before ]];then folder="$STUDY_ROOT/before";fi
+ (cd "$folder" && node src/cast/wardrobe.mjs 6,7,11 1.5 | HEIGHT=864 "$NODI_RENDERER" 1296 |
+ ffmpeg -v error -threads 1 -y -probesize 32 -analyzeduration 0 -f rawvideo -pix_fmt rgba -s 1296x864 -framerate 24 -i - -vf 'vflip,eq=contrast=1.018:saturation=1.029:gamma=1.019,unsharp=5:5:0.185:3:3:0' -filter_threads 1 -threads 1 "$stills/$label%d.png")
+done
+label="fontfile=inputs/Manrope_700Bold.ttf:fontsize=40:x=62:y=(104-th)/2-2"
+film="fontfile=inputs/CormorantGaramond_700Bold.ttf:fontsize=42:x=w-tw-35:y=(104-th)/2-1"
+base="tile=1x3:padding=6:color=0x15191D,pad=1296:2708:0:104:color=0x15191D"
+left="$base,drawbox=x=34:y=32:w=5:h=40:color=0xCBD1D0:t=fill,drawtext=$label:fontcolor=0xD1D5D6:text='Phase 16A',drawtext=$film:fontcolor=0xDEDBD4:text='Family modelling',pad=1302:2708:0:0:color=0x15191D"
+right="$base,drawbox=x=34:y=32:w=5:h=40:color=0xFFC782:t=fill,drawtext=$label:fontcolor=0xFFC782:text='Phase 16B',drawtext=$film:fontcolor=0xFAEED8:text='Dress and materials'"
+ffmpeg -v error -y -threads 1 -i "$stills/before%d.png" -threads 1 -i "$stills/after%d.png" -filter_complex_threads 1 -filter_complex "[0:v]$left[a];[1:v]$right[b];[a][b]hstack[out]" -map '[out]' -frames:v 1 -pix_fmt yuvj444p -threads 1 -q:v 2 "$DELIVER/Ramadan_16B_Wardrobe.jpg"

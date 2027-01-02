@@ -1,9 +1,9 @@
 // Derive a 172.8 degree shutter from the real rail, independently per frame.
 // The lens cannot see a neighbouring edit. At a hard cut only the incoming
 // rail is sampled. Each row maps a world position to the other film gate.
-import {view,shots,uniforms} from '../dist/view.mjs';
+import {tour,shots,uniforms} from '../dist/view.mjs';
 function frameAt(time,ar){
- const m=uniforms(time,ar,view(time));
+ const m=uniforms(time,ar,tour(time,ar<1));
  const row=(n,scale)=>{
   const a=m.slice(n,n+3).map(x=>x*scale);
   return [...a,-a.reduce((s,x,j)=>s+x*m[j],0)];

@@ -69,6 +69,232 @@ vec3 tableLight(int kind,vec3 c,vec3 q,vec3 n,vec3 v){
  return c;
 }
 
+// Ground the six sandals in the same world-space transforms used
+// for toe roll. Only the top boards of the landing receive this pass.
+uniform vec4 rig[216];
+float sandalContact(int slot, float j, vec2 st){
+  int k=slot*48+(j>0.?33:42);
+  vec4 org=rig[192+slot*4];
+  vec4 point=vec4(org.xyz+org.w*vec3(rot(vec2(.048,.098*j),rig[193+slot*4].x),.005),1.);
+  vec3 sole=vec3(dot(rig[k],point),dot(rig[k+1],point),dot(rig[k+2],point));
+  vec2 axis=normalize(vec2(rig[k].x,rig[k+1].x)+vec2(.0001,0.));
+  axis=rot(axis,rig[193+slot*4].x);
+  float lift=max(.0,sole.z-.842);
+  vec2 r=st-sole.xy;
+  vec2 delta=vec2(dot(axis,r),dot(vec2(-axis.y,axis.x),r));
+  vec2 d=delta/(org.w*vec2(.154,.075)+lift);
+  return exp(-dot(d,d)-15.*lift);
+}
+// Object-space weaving. Integrate a yarn using the estimated pixel footprint,
+// including the average line weight after the yarn becomes sub-pixel.
+float stitchAA(float d,float halfYarn,float px){
+ float den=max(.00002,px*.57);
+ return curve(halfYarn+den,halfYarn-den,abs(d))*min(1.,halfYarn*2.04/den);
+}
+float reed(float u,float centre,float w,float px){
+ return stitchAA(abs(fract(u-centre+.5)-.5),w,min(.44,px))*curve(1.62,.56,px);
+}
+float sprig(vec2 uv,vec2 fw0){
+ uv.x+=.5*mod(floor(uv.y),2.);
+ vec2 d=abs(fract(uv)-.5);
+ float r=d.x+d.y;
+ float px=max(fw0.x,fw0.y);
+ float outer=stitchAA(r-.223,.025,px);
+ float bud=curve(.156,.025,r);
+ float leaves=curve(.118,.03,d.x)*curve(.41,.213,d.y)+curve(.087,.023,d.y)*curve(.306,.171,d.x);
+ return min(1.,.9*bud+.76*outer+.66*leaves)*curve(.725,.171,px);
+}
+vec3 yarnColour(int cut,vec3 col,vec3 data,vec3 n,vec3 viewDir){
+ vec2 uv=data.xy;
+ vec2 pixel=max(fwidth(uv),vec2(.00001));
+ float u=uv.x,t=uv.y;
+ float lum=dot(col,vec3(.29,.572,.138));
+ float side=1.-ss(abs(dot(viewDir,n)));
+ vec3 high=normalize(viewDir+vec3(-.418,.237,.83));
+ float satin=pow(ss(dot(n,high)),11.);
+ float across=curve(.038,.007,max(pixel.x,pixel.y));
+ vec3 yellow=vec3(1.,.571,.192);
+ vec3 ink=vec3(.559,.151,.059);
+ vec3 yarn=yellow*min(.915,.019+lum*6.23)*(.965+.31*satin+.084*side);
+ vec3 ivory=vec3(1.,.863,.626);
+ float gold=0.;
+ if(cut==19||cut==15||cut==17||cut==27){
+    // Tangail-inspired border. Two staggered rows of kashful-like sprigs,
+    // a deep wine field, a contrast selvedge and small repeating triangles.
+    bool ankle=cut==19,veil=cut==27,pallu=cut==17;
+    float crossSeam=veil?min(u,1.-u):pallu?1.-t:t;
+    float d=crossSeam;
+    float px=veil?pixel.x:pixel.y;
+    float weave=veil?t:u;
+    float repeats=veil?22.:pallu?6.:ankle?44.:34.;
+    float width=veil?.052:pallu?.188:ankle?.121:.143;
+    float b=d/width;
+    float lens0=px/width;
+    float phase=weave*repeats;
+    float e=(veil?pixel.y:pixel.x)*repeats;
+    float fabricEdge=curve(1.13,.94,b);
+    float field=curve(.44,.27,abs(b-.583));
+    float triangle=abs(fract(phase)-.5)*2.;
+    float comb=curve(.048,-.012,abs(b-.498-.223*triangle)-.041)*curve(.65,.14,e);
+    float bead=reed(phase*2.,0.,.137,e*2.)*stitchAA(b-.518,.087,lens0);
+    float band=stitchAA(b-.12,.059,lens0)+stitchAA(b-.915,.046,lens0)
+              +.53*stitchAA(b-.785,.019,lens0)+.84*stitchAA(b-.28,.033,lens0);
+    if(veil){
+      float bound=curve(1.418,1.505,data.z)*curve(1.678,1.647,data.z);
+      fabricEdge*=bound;field*=bound;band*=bound;bead*=bound;comb*=bound;
+    }
+    col*=mix(vec3(1.),vec3(.592,.398,.714),.88*fabricEdge);
+    float light0=(.29*field+.59*comb+.32*bead+.91*band);
+    vec2 rep=veil?vec2(12.,7.):ankle?vec2(15.,8.):pallu?vec2(3.,12.):vec2(13.,6.);
+    float flower=sprig(uv*rep,pixel*rep);
+    float faded=veil?.088:ankle?.411:.473;
+    gold=ss(light0+faded*flower*(1.-fabricEdge));
+    if(veil){
+      col*=mix(vec3(.687,.668,.871),vec3(.851,.76,.88),curve(1.374,1.71,data.z));
+    }else if(pallu){
+      float fall=1.-curve(.23,.432,1.-t);
+      gold=ss(gold+.37*fall*reed(u*12.,.5,.193,pixel.x*12.));
+    }
+    col=mix(col,yarn,gold);
+ }else if(cut==28){
+    col=ivory*(lum*1.13+.027);
+ }else if(cut==16||cut==18){
+    // Yarn-dyed gamcha with thick white bars and finer double stripes.
+    vec2 scale=vec2(3.,31.);
+    vec2 cell=uv*scale;
+    vec2 px=pixel*scale;
+    float edge=min(u,1.-u);
+    float dark=reed(cell.x,.5,.192,px.x)+reed(cell.y,.5,.128,px.y);
+    float bar=reed(cell.x,0.,.057,px.x)+reed(cell.y,0.,.055,px.y);
+    float pin=reed(cell.y,.148,.022,px.y)+reed(cell.x,.162,.021,px.x);
+    float binding=stitchAA(edge-.048,.025,pixel.x);
+    float end=min(t,1.-t);
+    float selvage=stitchAA(end-.052,.006,pixel.y)+stitchAA(end-.011,.0026,pixel.y);
+    if(cut==16){
+      col*=1.-.204*dark;
+      vec3 thread=ivory*(.053+3.14*lum);
+      col=mix(col,thread,ss(.698*bar+.296*pin+.768*binding+.792*selvage));
+      col*=1.-.29*curve(.021,.003,edge);
+    }
+ }else if(cut==20){
+    // Indigo and steel-blue lungi with a thin rust tracer.
+    vec2 count=vec2(19.,11.);
+    vec2 st=uv*count;
+    vec2 px=pixel*count;
+    float a0=reed(st.x,.14,.092,px.x),b0=reed(st.y,.14,.106,px.y);
+    float dark=reed(st.x,.51,.227,px.x)+reed(st.y,.512,.255,px.y);
+    float tracer=reed(st.x,.847,.024,px.x)+reed(st.y,.848,.024,px.y);
+    col*=1.17-.29*dark;
+    vec3 light=vec3(.771,.819,.773)*(.018+3.98*lum);
+    col=mix(col,light,ss(.489*(a0+b0)+.31*a0*b0));
+    col=mix(col,vec3(.85,.336,.134)*(.031+2.531*lum),ss(.641*tracer));
+    col*=1.-.428*curve(.073,.016,t);
+ }else if(cut==10||cut==11){
+    // Unbleached cotton and saffron panjabis. Narrow hand-worked panels
+    // descend from the shoulder seam, with a double row at the lower hem.
+    float d=abs(u-.5);
+    float band=stitchAA(t-.046,.011,pixel.y)+stitchAA(t-.021,.005,pixel.y);
+    float pleat=stitchAA(d-.071,.0031,pixel.x)+.62*stitchAA(d-.089,.0022,pixel.x);
+    float stay=curve(1.035,1.188,data.z)*curve(1.454,1.351,data.z);
+    float sprig0=sprig(uv*vec2(23.,18.),pixel*vec2(23.,18.));
+    if(cut==11){
+      float seed=.292*sprig0*curve(.048,.099,d)*curve(.142,.187,t);
+      col=mix(col,ivory*lum*1.87,ss(.346*band+.377*pleat*stay+seed));
+      col*=1.-.083*curve(.045,.018,d)*stay;
+    }else{
+      col*=1.-.151*band-.167*pleat*stay+.084*sprig0;
+    }
+ }else if(cut==21||cut==22||cut==24||cut==25||cut==12||cut==13||cut==14){
+    bool bib=cut==21||cut==22;
+    bool collar=cut==24||cut==25;
+    bool boy=cut==21||cut==24||cut==13;
+    float seed;
+    float shade;
+    if(bib){
+       float d=min(u,1.-u);
+       float step0=abs(fract(t*13.)-.5);
+       float motif=stitchAA(abs(d-.208)+step0*.371-.135,.035,pixel.x+.47*pixel.y*13.);
+       seed=ss(stitchAA(d-.068,.039,pixel.x)+motif+.47*stitchAA(d-.351,.036,pixel.x));
+       shade=curve(.39,.236,d);
+    }else{
+       float b=collar?(t-.28)*3.35:(1.-t)*10.8;
+       float px=pixel.y*(collar?3.35:10.8);
+       float chevron=abs(fract(u*(collar?28.:18.))-.5);
+       float edge=stitchAA(b-.15,.06,px)+stitchAA(b-.916,.075,px);
+       seed=ss(edge+.788*stitchAA(b-.349-chevron*.72,.066,px)*curve(.057,.012,pixel.x));
+       shade=curve(.542,.334,abs(b-.525));
+    }
+    if(boy||cut==14){
+       col*=mix(vec3(1.),vec3(.704,.496,.361),shade);
+       col=mix(col,vec3(1.,.766,.412)*(lum*(cut==14?2.94:1.685)+.01),seed*.849);
+    }else{
+       col*=1.-.171*shade;
+       col=mix(col,vec3(.831,.557,.289)*lum,.71*seed);
+    }
+ }else if(cut==23){
+    col+=vec3(.164,.101,.046)*pow(ss(dot(n,high)),27.);
+ }
+ // Long cotton slubs catch a soft, grazing light. Fade the weave when the
+ // individual threads no longer resolve, without blurring the main checks.
+ vec2 st=vec2(u,t);
+ float nap=noise(st*vec2(94.,16.))-.5;
+ float slub=noise(st*vec2(29.,5.3)+nap*.47)-.5;
+ float wash=sin(t*311.+.444*slub)*sin(u*247.+nap);
+ col*=1.+across*(.11*nap+.038*wash)+.136*slub*curve(.119,.011,pixel.x);
+ col+=ivory*min(lum,.132)*(.218*side*side+.095*satin)*(.941+.619*slub);
+ return col;
+}
+// Skin is softly lit on the terminator. Brow, neck and ear masks are in
+// each fitted model's own coordinates, so they move with the landmarks.
+vec3 complexion(int k,vec3 col,vec3 q,vec3 n,vec3 viewDir){
+  vec3 L=normalize(vec3(-.43,-.84,.59));
+  vec3 H=normalize(L+viewDir);
+  float f=1.-ss(abs(dot(viewDir,n)));
+  float side=f*f;
+  float width=max(length(dFdx(q)),length(dFdy(q)));
+  float far0=curve(.013,.0016,width);
+  float light=dot(col,vec3(.26,.59,.15));
+  vec3 amber=vec3(1.,.739,.473);
+  if(k<=34){
+    bool boy=k==31,ma=k==32;
+    float front=curve(.046,.103,q.x);
+    float y=abs(q.y);
+    float z=q.z-(boy?1.578:ma?1.591:1.60);
+    float cheek=curve(.042,.011,abs(z+.033))*curve(.044,.017,abs(y-.047))*front;
+    float bridge=curve(.024,.004,y)*curve(.068,.024,abs(z+.018))*front;
+    float temple=curve(.056,.087,y)*curve(.083,.031,abs(z+.014));
+    float eye0=curve(.023,.007,abs(z+.002))*curve(.039,.012,abs(y-(boy?.039:.031)))*front;
+    float face=float(k!=34);
+    float wet=ss((cheek*.413+bridge*.846)*face);
+    float spot=pow(ss(dot(H,n)),22.);
+    float bounce=curve(.62,-.47,dot(n,L))*side;
+    vec2 xy=vec2(q.y+.29*q.x,q.z-.21*q.x);
+    float skin0=noise(xy*94.+4.169)-.5;
+    float mote=noise(xy*213.)-.5;
+    col*=vec3(.934,.972,1.018)*(1.-.099*eye0*face+.068*skin0*far0+.048*mote*far0*far0);
+    col+=light*face*(cheek*vec3(.081,-.026,-.069)+temple*vec3(.181,-.042,-.013));
+    col+=vec3(.047,.014,.006)*bounce*curve(.011,.103,light);
+    col+=amber*spot*(.012+.026*wet)*curve(.02,.137,light);
+    // Different occlusion at the chin under a scarf or the father's jaw.
+    float nape=curve(-.056,-.104,z)*curve(-.221,-.163,z);
+    col*=1.-face*nape*(ma?.281:.176);
+  }else if(k==35||k==36){
+    float wet=pow(ss(dot(n,H)),43.);
+    col*=k==36?vec3(.851,.933,1.062):vec3(.876,.957,1.);
+    col+=amber*(.059*wet+.003*side);
+  }else if(k==37){
+    // Off-axis anisotropic highlight along a dark hair lock.
+    vec2 uv=vec2(q.y+.42*q.x-.51*q.z,.78*q.z-q.x);
+    float group=noise(uv*vec2(127.,22.))-.5;
+    float strand=noise(uv*vec2(357.,44.)+group*.98)-.5;
+    vec3 tangent=normalize(vec3(.35,-.22,1.)-n*dot(n,vec3(.35,-.22,1.)));
+    float hairBand=pow(ss(1.-abs(dot(tangent,H)-.146)),5.);
+    float shade=.924+group*.46+strand*far0*.334;
+    col*=shade;
+    col+=amber*max(0.,.005+.008*group)*(.267+2.76*hairBand+side*1.35);
+  }else col+=.004*side;
+  return col;
+}
 void main(){
  vec3 p=vWorld, col=vCol;
  if(size.z>0.){
@@ -79,7 +305,11 @@ void main(){
  int j=vType;
  // Local, garment-bound coordinates keep the embroidery attached when a body
 // turns or kneels. Suppress individual stitches as they fall below a pixel.
-if(vCut!=0 && (j==19 || j==20)){
+if(vCut>=31){
+   col=complexion(vCut,col,vTailor,normalize(vNorm),normalize(eye-p));
+}else if(vCut>=10){
+   col=yarnColour(vCut,col,vTailor,normalize(vNorm),normalize(eye-p));
+}else if(vCut!=0 && (j==19 || j==20)){
  vec3 q=vTailor;
  float scale=max(max(length(dFdx(q)),length(dFdy(q))),.00001);
  float detail=curve(.039,.008,scale);
@@ -247,8 +477,14 @@ if(vCut!=0 && (j==19 || j==20)){
    vec2 child=vec2(-12.462,-5.44)+vec2(1.231,1.097)*dock-vec2(.144,1.14)*sprint-vec2(.008,.025)*nest;
    child+=vec2(.24*curve(72.72,73.42,nowSec),1.042*curve(73.2,74.55,nowSec));
    vec2 r=(p.xy-child)*vec2(3.88,2.051);
-   vec2 a=(p.xy-vec2(-11.75,-7.499+1.549*curve(69.75,70.89,nowSec)+1.001*curve(73.21,74.75,nowSec)))*vec2(2.64,1.69);
-   col*=1.-.596*exp(-min(dot(q,q),min(dot(r,r),dot(a,a))));
+   vec2 dadShade=(p.xy-vec2(-11.75,-7.499+1.549*curve(69.75,70.89,nowSec)+1.001*curve(73.21,74.75,nowSec)))*vec2(2.64,1.69);
+   col*=1.-.529*exp(-min(dot(q,q),min(dot(r,r),dot(dadShade,dadShade))));
+   if(p.z>.811&&p.z<.83&&p.y<.01&&span<26.){
+     float occ=sandalContact(0,1.,p.xy)+sandalContact(0,-1.,p.xy)
+               +sandalContact(2,1.,p.xy)+sandalContact(2,-1.,p.xy);
+     if(nowSec>=69.75)occ+=sandalContact(1,1.,p.xy)+sandalContact(1,-1.,p.xy);
+     col*=1.-.764*ss(occ)*curve(26.,17.,span);
+   }
  }
  if(j==8){
    float shade=ss(.76+.221*noise(p.xz*vec2(1.9,.63))+.087*sin(31.*p.x+.86*sin(p.z*4.8)));
@@ -289,7 +525,7 @@ if(vCut!=0 && (j==19 || j==20)){
  }
  // Surface frequencies are anchored to the mesh before articulation.
  // Attenuate fibres and tooling marks at grazing angles and in distant shots.
- if(j==18||j==19||j==20||j==21||j==22||j==23||j==24||j==25||j==27){
+ if(vCut<10&&(j==18||j==19||j==20||j==21||j==22||j==23||j==24||j==25||j==27)){
    vec3 nr=normalize(vNorm);
    vec2 st=vec2(vRest.x+.718*vRest.y,vRest.z+.27*vRest.y);
    float freq=max(max(fwidth(st.x),fwidth(st.y)),.00001);
@@ -570,6 +806,10 @@ if(vCut!=0 && (j==19 || j==20)){
    float place=length(vec2(off,y-.23)),sit=length(vec2(off,y-.802));
    float spare=(x<.5&&p.x> -15.&&p.y<5.45&&T<71.5)?0.:1.;
    col*=1.-.62*max(curve(.28,.124,place),curve(.442,.131,sit)*spare);
+   if((T>=71.5&&T<75.)||(T>=56.5&&T<59.)){
+     vec2 offset=(p.xy-vec2(T<59.?-9.17-.207*curve(56.6,57.68,T):-9.426,4.879))*vec2(4.78,5.677);
+     col*=1.-.78*exp(-dot(offset,offset));
+   }
    if((T>=56.5&&T<59.)||(T>=71.5&&T<75.)){
      float setDown=curve(56.77,57.826,T);
      vec2 base=vec2(-9.798,5.198)+vec2(.49,-.154)*(1.-setDown)-vec2(.145,.072)*curve(81.91,82.29,nowSec);

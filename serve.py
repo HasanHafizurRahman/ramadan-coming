@@ -16,14 +16,6 @@ class Preview(SimpleHTTPRequestHandler):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,directory=str(site),**kwargs)
 
-    def end_headers(self):
-        path = self.path or ''
-        if '?v=' in path:
-            self.send_header('Cache-Control', 'public, max-age=604800, immutable')
-        elif path.endswith(('.html', '/')) or '.' not in path.split('?')[0].split('/')[-1]:
-            self.send_header('Cache-Control', 'no-cache')
-        super().end_headers()
-
     def list_directory(self,path):
         self.send_error(404)
 

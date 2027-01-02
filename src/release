@@ -24,7 +24,7 @@ prepare(){
  if [ "${REBAKE:-0}" = 1 ]; then
   bash src/build
  else
-  gzip -dc dist/island.dat > "$RELEASE_ROOT/scene.tmp"
+  python3 src/cast/mesh_codec.py decode dist/island.dat > "$RELEASE_ROOT/scene.tmp"
   mv "$RELEASE_ROOT/scene.tmp" world.bin
  fi
  bash src/gl

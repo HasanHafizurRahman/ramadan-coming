@@ -1,5 +1,5 @@
 import {cutIn} from './view.mjs';
-import {asset} from './assets.mjs';
+import {asset,filmAsset} from './assets.mjs';
 // If a phone has no WebGL 2, reuse the camera rides in its existing film.
 // A separate silent video element keeps the actual film bookmark untouched.
 // Each selection owns a revision so a late seek cannot paint another visit.
@@ -19,7 +19,7 @@ export function visitsPlayer(video,raf,cancel){
  }
  function begin(index){
   stop();
-  const [start,end]=visits[index],id=revision,url=asset('./film.mp4');
+  const [start,end]=visits[index],id=revision,url=filmAsset();
   video.muted=true;
   const current=()=>id===revision;
   let ready=false,local=cache.has(url),seen=false;

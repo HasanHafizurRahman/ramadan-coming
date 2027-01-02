@@ -1,3 +1,4 @@
+import {restoreMesh} from '../dist/mesh.mjs';
 // Exercise mobile and landscape cameras, including shots that cross between
 // different spatial groups. Optionally write ranges for a native pixel check.
 import {readFileSync,writeFileSync} from 'node:fs';
@@ -8,7 +9,7 @@ import {upright} from '../dist/portrait.mjs';
 import {sceneBatches} from '../dist/visibility.mjs';
 import {packet} from '../dist/rig.mjs';
 const path=process.argv[2],frames=[],ranges=[];
-const raw=gunzipSync(readFileSync(new URL('../dist/island.dat',import.meta.url)));
+const raw=restoreMesh(gunzipSync(readFileSync(new URL('../dist/island.dat',import.meta.url))));
 const mesh=raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength);
 const [,n,full,coarse]=new Uint32Array(mesh,0,4);
 const draw=sceneBatches(mesh);

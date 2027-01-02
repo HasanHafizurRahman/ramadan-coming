@@ -66,6 +66,7 @@ for(const [w,h] of [[1280,720],[390,844]]){
  el.follow.onclick();el.movie.dispatchEvent(new Event('loadedmetadata'));
  assert.equal(el.follow['aria-pressed'],'true');
  assert(!el.movie.paused&&el.places.hidden);
+ assert.equal(el.movie.src,(w<h?'./film-portrait.mp4?v=':'./film.mp4?v=')+version);
  for(const sec of [5,5.32,6.041,7.33,7.958,8,8.125,9.87,11.67,13.125,14.04,19.25,27.27,29.78,33,39,42,46,50.22,52.5,55.8,57.44,59.2,62.75,71.75,74.02,76.5,77.3,79.9,81.58,83.45,85.3,86.54,89.48,92.2,97.61,65.29]){
   el.movie.currentTime=sec-5;step();
   const data=uniforms(sec,el.model.width/el.model.height,w<h?upright(sec):view(sec));

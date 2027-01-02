@@ -5,7 +5,8 @@ from math import cos, sin, pi
 from collections import Counter
 import numpy as np
 
-scene = gzip.decompress((Path(__file__).resolve().parents[1]/"dist/island.dat").read_bytes())
+from cast.mesh_codec import decode
+scene = decode((Path(__file__).resolve().parents[1]/"dist/island.dat").read_bytes())
 n = int.from_bytes(scene[4:8], "little")
 v = np.frombuffer(scene, np.uint8, n*20, offset=16).reshape(n, 20)
 v = v[(v[:,7] == 0) & ((v[:,6] == 33) | (v[:,6] == 34))]

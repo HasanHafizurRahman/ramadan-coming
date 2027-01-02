@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export LP_NUM_THREADS=2 MS=4 FILM=1
+export SAMPLES="$(node -p "[308,1578,1715,2029].map(n=>n/24).join(',')")"
+stills="$STUDY_ROOT/original-views"
+dest="$DELIVER/Original_framing"
+mkdir -p "$stills" "$dest"
+for label in before after; do
+ folder="$PWD"
+ if [[ "$label" == before ]];then folder="$STUDY_ROOT/before";fi
+ (cd "$folder" && node src/player.mjs 0 1 1 1.7777777777777777 | HEIGHT=720 "$NODI_RENDERER" 1280 |
+ ffmpeg -v error -threads 1 -y -probesize 32 -analyzeduration 0 -f rawvideo -pix_fmt rgba -s 1280x720 -framerate 24 -i - -vf 'vflip,eq=contrast=1.018:saturation=1.029:gamma=1.019,unsharp=5:5:0.185:3:3:0' -filter_threads 1 -threads 1 "$stills/$label%d.png")
+done
+titles=("01  Sehri" "02  The signal" "03  Homecoming" "04  Iftar")
+for j in {1..4}; do
+ filename="${titles[$j-1]:4}"
+ style="fontfile=inputs/Manrope_700Bold.ttf:fontsize=30:x=40:y=(80-th)/2-2"
+ bar="pad=1280:800:0:80:color=0x15191D,drawtext=fontfile=inputs/CormorantGaramond_700Bold.ttf:fontsize=38:x=w-tw-36:y=(80-th)/2:fontcolor=0xFAEED8:text='${titles[$j-1]}'"
+ ffmpeg -v error -y -threads 1 -i "$stills/before$j.png" -threads 1 -i "$stills/after$j.png" -filter_complex_threads 1 -filter_complex "[0:v]$bar,drawtext=$style:fontcolor=0xCDD2D2:text='Phase 16A'[a];[1:v]$bar,drawtext=$style:fontcolor=0xFFC782:text='Phase 16B'[b];[a][b]vstack[out]" -map '[out]' -frames:v 1 -pix_fmt yuvj444p -threads 1 -q:v 2 "$dest/${j}_${filename// /_}.jpg"
+done

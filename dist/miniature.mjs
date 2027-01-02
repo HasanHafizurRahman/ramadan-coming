@@ -8,7 +8,14 @@ const revision=new URL(import.meta.url).searchParams.get('v');
 function asset(path){
  return revision?path+'?v='+encodeURIComponent(revision):path;
 }
-return {asset};
+
+// Select a complete camera pass when playback starts. Both cuts use the
+// same 24 fps clock, so a paused bookmark works in either orientation.
+function filmAsset(){
+ const portrait=typeof innerWidth==='number' && innerWidth/innerHeight<.86;
+ return asset(portrait?'./film-portrait.mp4':'./film.mp4');
+}
+return {asset,filmAsset};
 })();
 
 // view.mjs
@@ -404,6 +411,105 @@ function soundscape(first,make,raf,cancel,failed){
 return {locationTrack,soundscape};
 })();
 
+// transport.mjs
+const module_transport=(()=>{
+// Progressive playback for the opening. A host can deliver the entire MP4
+// without supporting byte ranges. Seek within a local Blob in that case.
+function createTransport(video,{duration,progress,loading,blocked,failed}){
+ const local=new Map();
+ let file='',target=null,playing=false,request=null,localFile=false;
+ const time=()=>target??video.currentTime;
+ const running=()=>target===null?!video.paused:playing;
+ const update=()=>progress(time());
+ const inRange=t=>{
+  for(let i=0;i<video.seekable.length;i++){
+   if(video.seekable.start(i)<=t&&video.seekable.end(i)+.001>=t)return true;
+  }
+  return false;
+ };
+ function play(){
+  video.play().catch(e=>{
+   if(e.name!=='AbortError'&&playing){playing=false;blocked();}
+  });
+ }
+ function attach(){
+  localFile=local.has(file);
+  video.preload='auto';
+  video.src=local.get(file)??file;
+  video.load();
+  if(playing)play();
+ }
+ function cancel(){
+  request?.abort();request=null;
+ }
+ async function buffered(){
+  if(request)return;
+  const job=request=new AbortController();
+  video.pause();
+  loading();
+  try{
+   const response=await fetch(file,{signal:job.signal});
+   if(!response.ok)throw Error('Film unavailable');
+   const blob=await response.blob();
+   if(job!==request)return;
+   if(!blob.size)throw Error('Empty film');
+   local.set(file,URL.createObjectURL(blob.slice(0,blob.size,'video/mp4')));
+   request=null;
+   attach();
+  }catch(err){
+   if(job!==request)return;
+   request=null;target=null;playing=false;
+   update();failed();
+  }
+ }
+ function position(){
+  if(target===null||request||!video.readyState)return;
+  const t=target;
+  if(Math.abs(video.currentTime-t)<.025){
+   target=null;update();return;
+  }
+  if(!localFile&&t>0&&!inRange(t)){buffered();return;}
+  video.currentTime=t;
+  // Some media servers advertise a range but clamp seeks to zero.
+  if(!localFile&&Math.abs(video.currentTime-t)>.1){buffered();return;}
+  target=null;update();
+ }
+ function select(next,t,run){
+  const changed=next!==file||!!video.error;
+  playing=run;
+  target=Math.min(duration,Math.max(t,0));
+  update();
+  if(changed){
+   cancel();file=next;
+   if(target>0&&!local.has(next))buffered();
+   else attach();
+  }else if(!request){
+   position();
+   if(!request&&playing&&video.paused)play();
+   if(!playing&&!video.paused)video.pause();
+  }
+ }
+ function pause(){playing=false;video.pause();}
+ function dispose(){
+  cancel();
+  for(const url of local.values())URL.revokeObjectURL(url);
+  local.clear();
+ }
+ video.addEventListener('loadedmetadata',position);
+ video.addEventListener('timeupdate',update);
+ video.addEventListener('error',()=>{
+  if(request||!video.error)return;
+  if(localFile){
+   URL.revokeObjectURL(local.get(file));local.delete(file);
+   localFile=false;
+  }
+  playing=false;target=null;failed();
+ });
+ return {select,time,running,pause,dispose,seek:t=>select(file,t,running())};
+}
+return {createTransport};
+})();
+
 // travel.mjs
 const module_travel=(()=>{
 // Use the same position, bearing, gate and lens conventions as the film.
@@ -469,6 +575,118 @@ function travel(from,to,overview,close=false,fromId=-1,toId=-1){
 return {travel};
 })();
 
+// visits.mjs
+const module_visits=(()=>{
+const {cutIn}=module_view;
+const {asset,filmAsset}=module_assets;
+// If a phone has no WebGL 2, reuse the camera rides in its existing film.
+// A separate silent video element keeps the actual film bookmark untouched.
+// Each selection owns a revision so a late seek cannot paint another visit.
+const visits=[
+ [80.25,86.449],[cutIn+.04,16.92],[17.01,22.16],[23.82,26.84],[37,40.46],
+ [40.5,43.96],[44,52.92],[86.5,92.23],[53,56.45],[46.38,50.97],[59.04,73.956],[26.82,28.89]
+].map(([a,b])=>[a-cutIn,b-cutIn]);
+function visitsPlayer(video,raf,cancel){
+ let revision=0,frame=0,pending=null;
+ const cache=new Map();
+ function stop(){
+   revision++;
+   if(pending){pending.abort();pending=null;}
+   if(frame)cancel(frame);frame=0;
+   video.onloadedmetadata=video.onplaying=video.onseeked=video.onerror=null;
+   video.pause();video.classList.remove('show');
+ }
+ function begin(index){
+  stop();
+  const [start,end]=visits[index],id=revision,url=filmAsset();
+  video.muted=true;
+  const current=()=>id===revision;
+  let ready=false,local=cache.has(url),seen=false;
+  function play(){video.play().catch(error=>{if(current()&&error.name!=='AbortError')stop();});}
+  // Some static hosts ignore byte ranges. If direct seeking stalls or is
+  // clamped, switch to a single local copy of the film.
+  async function buffered(){
+    if(!current()||pending||local)return;
+    ready=false;video.pause();
+    const job=pending=new AbortController();
+    try{
+      const response=await fetch(url,{signal:job.signal});
+      if(!response.ok)throw Error('Scene unavailable');
+      const blob=await response.blob();
+      if(!current()||job!==pending)return;
+      if(!blob.size)throw Error('Empty scene');
+      cache.set(url,URL.createObjectURL(blob.slice(0,blob.size,'video/mp4')));
+      pending=null;local=true;
+      attach();
+    }catch(error){if(current())stop();}
+  }
+  function tick(){
+   if(!current())return;
+   const t=video.currentTime;
+   if(ready&&!video.seeking&&t>=start-.046&&t<end+.1&&video.readyState>=2){
+      if(!seen){video.classList.add('show');seen=true;}
+    }
+    if(ready&&!seen&&!local&&video.readyState>=2&&!video.seeking&&t<start-.25)buffered();
+   if(ready&&t>=end-.056){
+     video.pause();frame=0;
+     if(t>=end)video.currentTime=end-.084;
+     return;
+   }
+   frame=raf(tick);
+  }
+  function seek(){
+    if(current()){
+     if(video.seekable&&!local&&start>.1){
+       let reachable=false;
+       for(let i=0;i<video.seekable.length;i++)if(video.seekable.start(i)<=start&&video.seekable.end(i)>=start)reachable=true;
+       if(!reachable){buffered();return;}
+     }
+     video.currentTime=start;
+     if(Math.abs(video.currentTime-start)>.1&&!local){buffered();return;}
+     ready=true;
+    }
+  }
+  function attach(){
+    const source=cache.get(url)??url;
+    if(video.getAttribute('src')!==source){video.src=source;video.load();}
+    video.playbackRate=index===9?.78:1;
+    if(video.readyState>0)seek();else video.onloadedmetadata=seek;
+    video.onerror=()=>{if(current()&&video.error)stop();};
+    if(!pending)play();
+  }
+  attach();
+  frame=raf(tick);
+ }
+ function dispose(){
+   stop();
+   for(const url of cache.values())URL.revokeObjectURL(url);
+   cache.clear();
+ }
+ return {begin,stop,dispose};
+}
+return {visits,visitsPlayer};
+})();
+
+// mesh.mjs
+const module_mesh=(()=>{
+// Reconstruct triangle indices in-place. Only the web package uses deltas.
+// The native renderer and previous projects retain their original header.
+function restoreMesh(data){
+ const u=data instanceof ArrayBuffer?new Uint8Array(data):data;
+ const head=new DataView(u.buffer,u.byteOffset,u.byteLength);
+ const magic=head.getUint32(0,true);
+ if(magic===0x4e4f4449)return data;
+ const n=head.getUint32(4,true),k=head.getUint32(8,true),offset=16+n*20;
+ if(magic!==0x42444931||offset+4*k!==u.byteLength||k%3)throw Error('Invalid model length or version');
+ const ix=new Uint32Array(u.buffer,u.byteOffset+offset,k);
+ let current=0;
+ for(let i=0;i<k;i++)ix[i]=current=(current+ix[i])>>>0;
+ head.setUint32(0,0x4e4f4449,true);
+ return data;
+}
+return {restoreMesh};
+})();
+
 // visibility.mjs
 const module_visibility=(()=>{
 // Keep the artist's draw order and the original 20 byte vertex stream.
@@ -516,27 +734,21 @@ function sceneBatches(bin){
  const [,n,count,coarse]=new Uint32Array(bin,0,4);
  const v=new Int16Array(bin,16,10*n),ix=new Uint32Array(bin,16+n*20,count);
  const spans=[];
- const inv=1/780;
  for(let k=0;k<count;){
-  const first=10*ix[k];
-  const gMask=v[first+3]&65280;
-  const g=gMask>>>8;
+  const g=(v[10*ix[k]+3]>>>8)&255;
   const limit=Math.min(k+(g?18000:864),k<coarse?coarse:count);
-  let x0=v[first],y0=v[first+1],z0=v[first+2];
-  let x1=x0,y1=y0,z1=z0;
-  let i=k+1;
+  let x0=99,y0=99,z0=99,x1=-99,y1=-99,z1=-99,i=k;
   for(;i<limit;i++){
    const l=10*ix[i];
-   if((v[l+3]&65280)!==gMask)break;
-   const x=v[l],y=v[l+1],z=v[l+2];
-   if(x<x0)x0=x;else if(x>x1)x1=x;
-   if(y<y0)y0=y;else if(y>y1)y1=y;
-   if(z<z0)z0=z;else if(z>z1)z1=z;
+   if(((v[l+3]>>>8)&255)!==g)break;
+   const x=v[l]/780,y=v[l+1]/780,z=v[l+2]/780;
+   x0=Math.min(x0,x);x1=Math.max(x1,x);
+   y0=Math.min(y0,y);y1=Math.max(y1,y);
+   z0=Math.min(z0,z);z1=Math.max(z1,z);
   }
   const pad=margin(g);
-  const hx=(x1-x0)*0.5*inv,hy=(y1-y0)*0.5*inv,hz=(z1-z0)*0.5*inv;
-  spans.push({end:i,live:lifetime(g),x:(x0+x1)*0.5*inv,y:(y0+y1)*0.5*inv,z:(z0+z1)*0.5*inv,
-   dx:hx+pad,dy:hy+pad,dz:hz+pad});
+  spans.push({end:i,live:lifetime(g),x:(x0+x1)*.5,y:(y0+y1)*.5,z:(z0+z1)*.5,
+   dx:(x1-x0)*.5+pad,dy:(y1-y0)*.5+pad,dz:(z1-z0)*.5+pad});
   k=i;
  }
  return (camera,limit,mirror,draw)=>{
@@ -584,6 +796,22 @@ function centre(p,slot,part,x,y,z){
  const dot=k=>p[k]*X+p[k+1]*Y+p[k+2]*Z+p[k+3];
  return [dot(b),dot(b+4),dot(b+8)];
 }
+// Damped hanging fabric measured from the moving anchor. Integrate the
+// anchor-acceleration forcing at 54.5 Hz. Sample the same short history
+// on every frame to keep reverse seeks and the 3D site deterministic.
+function settle(trace,omega,ratio){
+ const y=[0,0,0],u=[0,0,0],dt=.055/3;
+ for(let k=trace.length-2;k>=1;k--){
+  for(let d=0;d<3;d++){
+   const a=(2*trace[k][d]-trace[k+1][d]-trace[k-1][d])/(.055*.055);
+   for(let m=0;m<3;m++){
+    u[d]+=dt*(a-omega*omega*y[d]-2*ratio*omega*u[d]);
+    y[d]+=dt*u[d];
+   }
+  }
+ }
+ return y;
+}
 function clothProfile(frame,samples){
  const out=new Float32Array(864);
  out.set(frame);
@@ -600,6 +828,7 @@ function clothProfile(frame,samples){
    const ax=A.map((x,j)=>x*c+B[j]*s),ay=B.map((y,j)=>y*c-A[j]*s);
    function follow(part,x,y,z,step){
      let q=centre(frame,i,part,x,y,z),v0=[0,0,0],delta=[0,0,0];
+     const track=[q];
      for(let j=0;j<samples.length;j++){
        const old=samples[j];
        if(old[o]!==frame[o]||old[o+1]!==frame[o+1]||old[o+2]!==frame[o+2]||
@@ -612,7 +841,13 @@ function clothProfile(frame,samples){
          for(let u=0;u<3;u++)delta[u]+=(v0[u]-v[u])*weight;
        }
        for(let u=0;u<3;u++)delta[u]+=.046*v[u]/(j+1);
-       q=q0;v0=v;
+       track.push(q0);q=q0;v0=v;
+     }
+     // A heavier shoulder cloth trails longer than its folded cuff.
+     if(track.length>2){
+       const soft=part===1&&z>1.2;
+       const mass=settle(track,soft?13.8:part===1?18.4:25.1,soft?.59:.69);
+       for(let d=0;d<3;d++)delta[d]=.53*delta[d]+.73*mass[d];
      }
      const at=(d)=>Math.tanh((d[0]*delta[0]+d[1]*delta[1]+d[2]*delta[2])/(.044*size));
      return [at(ax),at(ay),at(C)];
@@ -624,7 +859,7 @@ function clothProfile(frame,samples){
  }
  return out;
 }
-return {clothProfile};
+return {settle,clothProfile};
 })();
 
 // performance.mjs
@@ -748,13 +983,67 @@ function perform(t,clock,slot,base,child,sit,weight,phase){
     tilt=-.173*surprise;nod=.071*hit(42.074,4.93);look=-.61*surprise;
    }
  }
+ // Screen-time accents. Hold a gaze before the neck or shoulders catch up.
+ const live=(a,b)=>{const x=clamp((clock-a)/(b-a));return x*x*(3-2*x);};
+ const arc=(a,b,c,d)=>live(a,b)*(1-live(c,d));
+ const accent=(at,k)=>exp(-(((clock-at)*k)**2));
+ if(clock>=9.5&&clock<17){
+   if(child){
+     const glance=arc(11.37,11.49,12.14,12.36);
+     height-=.441*glance;look-=.376*glance;
+     yaw-=.089*arc(11.57,11.93,12.18,12.49);
+     nod+=.083*accent(12.27,6.41)-.051*accent(12.58,5.7);
+     smile+=.314*accent(12.58,3.64);
+   }else if(slot===1){
+     const watch=arc(11.38,11.67,12.42,12.93);
+     look-=.38*watch; height-=.17*watch;
+     yaw-=.114*arc(11.65,11.97,12.57,13.01);
+     brow+=.238*accent(12.43,3.59);smile+=.251*accent(12.92,3.37);
+   }else if(slot===0){
+     blink=max(blink,arc(15.33,15.43,15.54,15.79));
+     jaw+=.095*accent(15.69,6.43);exhale+=.62*accent(16.14,3.62);
+   }
+ }
+ if(clock>59&&clock<69.75&&child){
+   const scan=arc(60.83,60.96,62.03,62.37);
+   look-=.531*scan; yaw-=.165*arc(61.05,61.54,62.09,62.68);
+   height-=.44*arc(64.97,65.1,65.48,65.62);
+   jaw-=.27*arc(65.26,65.42,65.59,65.86);
+   exhale+=.42*accent(65.62,6.28);nod+=.046*accent(66.35,6.45);
+ }
+ if(clock>=74&&clock<86.5&&slot<3){
+   const offset=child?.31:slot===2?.11:0;
+   const hush=arc(75.28+offset,76.07+offset,80.81+offset,81.69+offset);
+   blink=max(blink,hush*(child?.67:.9));
+   smile*=1-.68*hush; height-=.52*hush;
+   nod+=(child?.114:.073)*hush;settle-=.015*accent(76.29+offset,4.9);
+   if(slot===1){
+     const notice=arc(82.92,83.17,83.85,84.21);
+     look-=.325*notice; yaw-=.113*arc(83.1,83.45,83.994,84.31);
+     brow+=.29*notice; nod+=.104*accent(84.514,5.1);
+   }else if(child){
+     smile+=.22*accent(85.88,3.9);
+     tilt+=.091*arc(84.29,84.91,85.91,86.39);
+   }else{
+     look-=.322*arc(83.01,83.24,84.16,84.43);
+     yaw-=.117*arc(83.2,83.61,84.48,84.95);
+     smile+=.219*accent(85.15,3.41);
+   }
+ }
  // Follow the embrace in real time even when the boat clock has slowed.
  if(clock>=69.75&&clock<74&&slot<3){
    const close=(a,b)=>{let u=clamp((clock-a)/(b-a));return u*u*(3-2*u);};
    const held=close(71.19,71.5)*(1-close(72.27,72.72));
    const release=close(72.49,72.91)*(1-close(73.12,73.44));
    if(slot!==2){
-    blink=max(blink,(child?.89:.74)*held);
+    const embrace=child?arc(71.16,71.36,72.12,72.52):arc(71.34,71.61,72.31,72.66);
+    blink=max(blink,(child?.98:.91)*embrace);
+    jaw*=1-.97*embrace;
+    yaw+=(child?.321:-.134)*arc(71.07,71.38,72.26,72.83);
+    tilt+=(child?-.088:.066)*embrace;
+    brow-=.26*embrace;
+    nod+=(child?.126:.097)*accent(71.43,5.49);
+    pitch-=.047*accent(71.73,4.1);
     height+=(child?.54:-.29)*release;
     smile+=.093*release;
     nod+=(child?-.132:.14)*release;
@@ -766,7 +1055,7 @@ function perform(t,clock,slot,base,child,sit,weight,phase){
  const balance=.015*sin(clock*.884+seed)+.0044*sin(clock*2.133+seed-.45);
  settle+=.0082*breath+.021*knock;
  const lag=weight*sin(phase-.64)+.38*knock+.08*sin(clock*2.39+seed-.4);
- return {blink,smile,brow,look,height,jaw,tilt,nod,yaw,rotate,pitch,settle,breath,balance,lag};
+ return {blink:clamp(blink),smile:clamp(smile),brow,look,height,jaw:clamp(jaw),tilt,nod,yaw,rotate,pitch,settle,breath,balance,lag};
 }
 return {perform};
 })();
@@ -823,6 +1112,12 @@ function solve(t,clock=t,report=null){
  const hit=(a,k)=>exp(-((t-a)**2)*k*k);
  const wave=(hz,phase=0)=>sin(clock*hz+phase);
  function actor(slot,base,s,a,opts={}){
+  const family=opts.family;
+  const male=family==="father", young=family==="son";
+  // In fitted meshes, arms bind at a relaxed 9 degree angle and the palm
+  // has its own neutral frame. Existing targets remain in dock / prop space.
+  const shoulderHalf=young?.164:male?.186:.169;
+  const shoulderHeight=young?1.34:male?1.363:1.354;
   const sit=opts.sit,h=sit?.54:0, face=opts.face??a, d=opts.distance??0;
   const world=opts.root||base, weight=opts.gait??0;
   const stride=d/(1.22*s), phase=tau*stride;
@@ -859,31 +1154,39 @@ function solve(t,clock=t,report=null){
   const point=(q,k)=>{if(report)report.push([slot,k,W(q)]);};
   for(let j of [1,-1]){
    const k=j>0?3:6;
-   const shoulder=[0,j*.195,1.373-h],elbow=[.032,j*.218,1.081-h];
-   const wrist=opts.row?[.324,j*.223,1.162]:sit||opts.carry?[.346,j*.102,1.01-h]:[.091,j*.212,.84];
+   const shoulder=family?[0,j*shoulderHalf,shoulderHeight-h]:[0,j*.195,1.373-h];
+   const elbow=family?[.021,j*(shoulderHalf+.036),shoulderHeight-.295-h]:[.032,j*.218,1.081-h];
+   const wrist=family?[.079,j*(shoulderHalf+.033),shoulderHeight-.552-h]:opts.row?[.324,j*.223,1.162]:sit||opts.carry?[.346,j*.102,1.01-h]:[.091,j*.212,.84];
    // The clavicle lifts with the feeding arm. Its small forward roll
    // lets the palm reach the platter without stretching the upper arm.
    const feeding=t<17&&sit&&j<0;
    const biteTime=slot===2?14.02:slot===0?12.43:15.54;
    const touch=feeding?hold(biteTime-1.23,biteTime-.73,biteTime-.43,biteTime+.31):0;
-   const rollIn=(opts.shoulder?.(j)||0)+.79*touch;
-   const S=add(ribcage.at(shoulder),[.038*rollIn+.018*weight*j*sin(phase-.22)+.034*touch,-j*.009*touch-.014*j*rollIn,
-       .007*breath-j*.013*lag+.014*touch+.017*rollIn]);
-   let aim=sit?[.287+.012*j+j*balance,j*.17,.286+.021*j+.29*breathing]:
-       [.117-.221*weight*j*cos(phase-.24)+balance,j*(.252+.034*weight)+balance,.796+.084*weight+.031*j*cos(phase-.6)*weight+breathing];
+   const release=feeding?hold(biteTime+.078,biteTime+.29,biteTime+.49,biteTime+.89):0;
+   const rollIn=(opts.shoulder?.(j)||0)+.79*touch-.21*release;
+   const shrug=.008*wave(1.68,.81*j+slot)+.0045*wave(3.2,.62*j);
+   const collar=.0063*j*wave(1.37,-.7*slot)+.009*weight*cos(phase-.74)*j;
+   const S=add(ribcage.at(shoulder),[.038*rollIn+collar+.018*weight*j*sin(phase-.22)+.034*touch,-j*.009*touch-.014*j*rollIn,
+       .007*breath+shrug-j*.013*lag+.014*touch+.017*rollIn]);
+   const palmDrift=.011*wave(1.71,slot+j*.66)+.005*wave(2.69,-j);
+   let aim=sit?[.28+.012*j+j*balance+palmDrift,j*(.177+.49*palmDrift),.279+.021*j+.29*breathing]:
+       [.117-.221*weight*j*cos(phase-.24)+balance+palmDrift,j*(.252+.034*weight)+balance,.796+.084*weight+.031*j*cos(phase-.6)*weight+breathing];
    if(opts.carry)aim=[.351,j*.135,.991];
-   let custom=opts.arm?.(j,aim,L,W,head,S);
+   let custom=opts.arm?.(j,aim,L,W,head,S,ribcage);
    if(opts.dua){
     const w=opts.dua, sign=slot===2?-.006:.013;
-    const at=mix(custom?.at||aim,[.292+.024*breath,j*.086,.737+sign+.013*breath],w);
+    // The palms rise a fraction apart, then turn up together for dua.
+    const rise=w-j*.052*sin(PI*w);
+    const at=mix(custom?.at||aim,[.287+.018*breath+j*.012,j*(.082+.009*breath),.737+sign+.014*breath+j*.009],rise);
+    at[0]+=.054*sin(PI*rise);at[1]+=.024*j*sin(PI*rise);
     const old=custom?.dir||matrix(-j*.33,.51,-j*.1);
-    const dir=matrix(-j*.246,-.94,-j*1.18);
+    const dir=matrix(-j*(.254+.036*breath),-.87+.031*breath-j*.034,-j*1.21);
     custom={at,dir:old.map((row,i)=>mix(row,dir[i],w))};
    }
    const palm=custom?.at??aim;
    const r=custom?.dir??matrix(-j*(sit?.33:.04)+.092*lag,sit?.51+balance:opts.carry?-.13:1.13+.31*weight*j*cos(phase-.43),-.1*j+.08*lag);
    const pole=custom?.pole||(sit||opts.carry||opts.row?[-.57,j*.41,-.836]:[-.84,j*.263,-.54]);
-   const E=joint(S,palm,pole,.313,.335);
+   const E=family?joint(S,palm,pole,young?.294:male?.317:.303,young?.264:male?.274:.267):joint(S,palm,pole,.313,.335);
    bind(k,link(shoulder,elbow,S,E));
    bind(k+1,link(elbow,wrist,E,palm));
    bind(k+2,pivot(wrist,palm,r));
@@ -932,17 +1235,18 @@ function solve(t,clock=t,report=null){
        return {at,dir:matrix(.235+1.92*bite+.21*pinch*(1-bite),.45-.99*bite+.18*scoop*(1-bite),-.65*bite-.17*pinch),pole:[-.51,-.48-.16*bite,-.83]};
     }};
   }
+  const offeredBite=hold(11.07,11.74,12.09,12.62),takeBreath=hit(15.804,5.892);
   const morsel=eat(12.43,.423,-.078,.24);
   const sip=hold(14.154,14.986,15.58,16.485),tip=hold(14.87,15.249,15.496,15.874);
   const take=hold(13.452,14.095,16.49,16.948);
   const mug0=[-7.077,25.718,2.154];
   let mug=mix(mug0,[-6.963-.044*tip,25.504,2.894+.028*tip],sip);
   mug[0]-=.061*sin(PI*sip);
-  const hand=add(mug,[.063+.024*tip,.033,.095-.023*tip]);
-  const father=actor(0,[-6.687,25.46,2.046],1.03,PI,{sit:true,
-   support:-.037*morsel.brace-.034*take,shoulder:j=>j<0?.76*take-.33*tip:0,
+  const hand=add(mug,[.063+.024*tip,.064-.011*tip,.085-.019*tip]);
+  const father=actor(0,[-6.687,25.46,2.046],1.03,PI,{family:"father",sit:true,
+   support:-.037*morsel.brace-.034*take+.021*hit(13.333,4.68),compression:.009*tip+.014*takeBreath,shoulder:j=>j<0?.76*take-.33*tip:0,
    roll:.046*tip-.054*morsel.chew,bend:.137+.152*morsel.scoop+.026*hit(12.39,3.1)-.068*sip+.124*take*(1-sip),twist:.095*morsel.scoop-.145*take,
-   look:.42*hold(9.6,10.65,10.88,11.66)-.265*take+.195*sip,nod:.22+.126*morsel.scoop+.17*take-.315*sip-.116*tip,
+   look:.42*hold(9.6,10.65,10.88,11.66)-.265*take+.195*sip,nod:.22+.126*morsel.scoop+.17*take-.315*sip-.116*tip+.058*takeBreath,
    arm:(j,a,L,W,head)=>{
     if(j>0){
      const brace=morsel.brace+.93*take;
@@ -950,33 +1254,33 @@ function solve(t,clock=t,report=null){
     }
     const h=morsel.hand(a,head);
     if(!take)return h;
-    return {at:mix(a,L(hand),take),dir:matrix(.285-.182*sip,.439-.52*take-.396*tip,-.317*take-.289*tip)};
+    return {at:mix(a,L(hand),take),dir:matrix(.285-.238*sip,.439-.52*take-.396*tip,-1.14*take-.05*tip)};
    }});
   father.prop(mug0,mug,lean(.49*tip));
   const serve=hold(9.94,11.14,11.74,12.85),forward=hold(11,11.91,12.04,12.87);
   const m=eat(15.54,.429,-.047,.252);
-  actor(1,[-8.613,25.419,2.046],.936,0,{sit:true,bend:.187+.034*wave(2.04)+.208*serve+.147*m.scoop,
+  actor(1,[-8.613,25.419,2.046],.936,0,{family:"mother",sit:true,bend:.187+.034*wave(2.04)+.208*serve+.147*m.scoop,
    support:-.041*serve-.027*m.brace,shoulder:j=>j<0?.81*serve+.36*forward:0,
-   tilt:.063*serve,roll:-.085*hold(12.41,13.13,13.59,14.32),twist:-.278*serve+.057*m.scoop,look:-.54*serve-.26*hold(12.52,13.26,13.71,14.82),
+   compression:.019*offeredBite,tilt:.063*serve-.052*hit(13.25,3.67),roll:-.085*hold(12.41,13.13,13.59,14.32),twist:-.278*serve+.057*m.scoop,look:-.54*serve-.26*hold(12.52,13.26,13.71,14.82),
    nod:.21+.084*serve+.14*m.scoop-.076*m.bite+.066*hit(13.82,5),arm:(j,a,L,W,head)=>{
     if(j>0)return {at:mix(a,[.224,.248,.239],serve+.52*m.brace),dir:matrix(-.37,.43-.21*serve,-.26)};
     if(!serve)return m.hand(a,head);
-    return {at:mix(a,[.48+.22*forward,-.121-.077*forward,.244+.124*hit(11.594,4.7)],serve),dir:matrix(.097-.24*forward,.32+.26*forward,-.47*forward),pole:[-.47,-.62,-.81]};
+    return {at:mix(a,[.48+.22*forward,-.121-.077*forward-.036*offeredBite,.244+.112*hit(11.515,4.7)-.043*hit(12.04,5.63)],serve),dir:matrix(.097-.24*forward-.17*offeredBite,.32+.26*forward+.197*hit(12.045,5.4),-.47*forward),pole:[-.47,-.62,-.81]};
    }});
   const b=eat(14.02,.549,-.089,.306);
-  actor(2,[-7.629,24.795,2.046],.663,1.42,{sit:true,
-   support:.033*serve-.046*b.brace,shoulder:j=>j<0?.47*b.brace:.31*serve,
+  actor(2,[-7.629,24.795,2.046],.663,1.42,{family:"son",sit:true,
+   support:.033*serve-.046*b.brace,compression:.022*hit(12.318,5.7),shoulder:j=>j<0?.47*b.brace:.31*serve,
    bend:.201+.193*b.scoop+.025*wave(2.49)-.068*b.chew,look:.63*hold(10.15,11.18,11.81,12.98)-.59*hold(14.82,15.71,16.29,17.24),twist:.13*serve,
-   nod:.206+.231*b.scoop-.113*b.bite+.081*hit(15.41,5),roll:.06*serve,
+   nod:.206+.231*b.scoop-.113*b.bite+.081*hit(15.41,5),roll:.06*serve-.072*hit(12.43,3.2),
    arm:(j,a,L,W,head)=>j<0?b.hand(a,head):{
-    at:mix(mix(a,[.46,.132,.42],.9*serve),[.172,.255,.243],b.brace),
+    at:mix(mix(a,[.431+.026*offeredBite,.132+.046*offeredBite,.404+.079*offeredBite],.9*serve),[.172,.255,.243],b.brace),
     dir:matrix(-.56,.51-.62*serve,-.28-.39*serve)}});
   // The lid pivots on its knob, first up, then to the cook's right. Pausing
   // over the rim and tipping it back lets condensation drain into the pot.
   const grip=hold(9.51,10.775,15.466,16.449);
   const lift=hold(10.949,11.75,14.339,15.368),aside=hold(11.23,12.56,13.91,15.105);
   const handle=[-5.67,24.89,3.02],dest=add(handle,[.398*aside-.099*lift,-.301*aside,.376*lift-.082*aside]);
-  const cook=actor(3,[-6.012,24.347,2.019],.927,1.008,{bend:.106+.266*grip-.238*lift+.086*aside,
+  const cook=actor(3,[-6.012,24.347,2.019],.927,1.008,{family:"mother",bend:.106+.266*grip-.238*lift+.086*aside,
     support:-.051*grip+.032*aside,shoulder:j=>j<0?.78*lift+.27*aside:.37*grip,twist:-.31*aside,look:-.294*aside+.26*hold(15.452,16.497,17,18),nod:.45+.157*grip-.234*lift,tilt:.038*lift+.047*hit(12.71,3.03),
     arm:(j,a,L)=>j<0?{at:mix(a,L(add(dest,[-.041,-.054,.016])),grip),dir:matrix(.02,1.26-.99*grip,-.75*aside)}:
       {at:mix(a,[.41,.348,1.026],grip),dir:matrix(-.15,1.2-.98*grip)}});
@@ -984,10 +1288,10 @@ function solve(t,clock=t,report=null){
  }
  if(t>=19.16&&t<31.52){
   const trace=.55*c(26.53,27.37)+.45*c(27.48,28.14),listen=hold(27.89,28.26,28.73,29.3);
-  const answer=hit(28.56,6.2);
-  actor(0,[-7.31,25.11,2.047],.94,1.81,{sit:true,bend:.19+.031*wave(2.96)-.068*listen,look:.117+.178*c(27.5,28.63),nod:.406+.042*wave(2.96,.23)+.091*hit(28.26,6.1),
+  const answer=hit(28.56,6.2), echoAnswer=hit(28.91,6.24);
+  actor(0,[-7.31,25.11,2.047],.94,1.81,{family:"mother",sit:true,bend:.19+.031*wave(2.96)-.068*listen,look:.117+.178*c(27.5,28.63),nod:.406+.042*wave(2.96,.23)+.091*hit(28.26,6.1),
     arm:(j,a)=>j>0?{at:mix([.399,.11,.397],[.417,-.026,.356+.041*listen],trace),dir:matrix(-.28-.31*trace,.28-.28*listen)}:null});
-  actor(1,[-7.99,25.11,2.047],.64,1.28,{sit:true,bend:.185+.045*wave(2.68,-.49)-.075*listen+.057*answer,look:-.122-.18*trace,nod:.383+.063*wave(2.96,-.4)+.156*answer,tilt:-.06*listen});
+  actor(1,[-7.99,25.11,2.047],.64,1.28,{family:"son",sit:true,bend:.185+.045*wave(2.68,-.49)-.075*listen+.057*answer,look:-.122-.18*trace,nod:.383+.063*wave(2.96,-.4)+.156*answer,tilt:-.06*listen+.073*echoAnswer,twist:-.081*listen,shoulder:j=>j<0?.34*trace-.26*echoAnswer:.061*answer});
  }
  if(t>=28.4&&t<69.75){
   // The oar uses the same transform as the two grip points. Pull on the
@@ -1002,7 +1306,7 @@ function solve(t,clock=t,report=null){
   const tap=hit(63.96,18)+hit(64.29,18);
   const swivel=matrix(-.346*pull,.069*pull,-.198*recovery-.246*(1-thrust));
   const oar=pivot([.345,.24,1.28],[.361-.169*pull,.213,1.251+.09*recovery+.052*quiet-.178*tap],swivel);
-  const sailor=actor(t>=35.4&&t<48?1:3,base,1,-.14,{row:true,
+  const sailor=actor(t>=35.4&&t<48?1:3,base,1,-.14,{family:"father",row:true,
    twist:-.071+.162*pull+.135*quiet+.734*see,look:1.514*see+.28*quiet+.18*c(67.11,68.7),
    bend:.069-.147*pull+.14*c(68.46,69.66)+.082*tap,
    nod:.113+.07*pull-.124*quiet+.22*c(68.73,69.66),
@@ -1018,7 +1322,7 @@ function solve(t,clock=t,report=null){
   // Two steps on the landing, then the hips turn while the soles settle.
   const walk=c(31.03,32.27),pivotToBoat=c(32.14,32.78),reach=c(32.32,32.75);
   const waveAt=hold(32.23,32.71,34.36,34.95),bounce=hit(32.81,5.7)+.7*hit(33.39,5.1)+.86*hit(34.01,5.4);
-  actor(jettySlot,[-8.84,-1.46,1.733],.65,0,{face:-PI*.5+1.1647963268*pivotToBoat,
+  actor(jettySlot,[-8.84,-1.46,1.733],.65,0,{family:"son",face:-PI*.5+1.1647963268*pivotToBoat,
    gait:hold(31.02,31.24,32.05,32.27),distance:.793*walk,
    root:[-11.26,-5.78+.793*(1-walk),.83+.033*bounce],look:1.046*(1.-pivotToBoat)+.12*reach,nod:-.115*waveAt+.066*bounce,twist:.17*waveAt+.175*(1.-pivotToBoat),
    bend:.122-.106*waveAt+.041*bounce,tilt:.102*waveAt*wave(5.13),
@@ -1027,9 +1331,9 @@ function solve(t,clock=t,report=null){
  }
  if(t>=35.4&&t<44){
   const d=5.18*c(35.94,41.5);
-  actor(0,[-23.63,31.8,1.86],.925,PI,{carry:true,distance:d,gait:hold(35.94,36.76,40.87,41.5),
+  actor(0,[-23.63,31.8,1.86],.925,PI,{family:"father",carry:true,distance:d,gait:hold(35.94,36.76,40.87,41.5),
    root:[-23.63-d,31.8,1.86],nod:.16+.071*wave(3.73),look:-.46*c(39.49,40.49)});
-  actor(2,[-30.54,31.76,1.75],.89,.71,{look:-.41,twist:-.21,bend:.08+.1*wave(1.16),nod:.18});
+  actor(2,[-30.54,31.76,1.75],.89,.71,{family:"father",look:-.41,twist:-.21,bend:.08+.1*wave(1.16),nod:.18});
  }
  if(t>=37&&t<48||t>=71.5&&t<75){
    const eve=t>=71.5;
@@ -1037,7 +1341,8 @@ function solve(t,clock=t,report=null){
    const rest=eve?on(77.04,77.568):hold(41.47,42.18,43.67,44.21), brake=eve?span(76.65,77.16,77.28,77.69):hold(41.02,41.77,42.02,42.65);
    const bike=[13.21+x,28.9,1.681];
    const base=[12.983,28.9,1.997];
-   actor(3,base,.975,0,{root:add(bike,[-.223,0,.341]),bend:.417+.141*brake-.093*rest,tilt:.044*rest,
+   actor(3,base,.975,0,{family:"father",root:add(bike,[-.223,0,.341]),bend:.417+.141*brake-.093*rest,tilt:.044*rest+.033*sin(phase-.18)*(1-rest),
+     shoulder:j=>.46*brake-.178*j*cos(phase),support:.022*sin(phase+.56),compression:.014*brake,
      look:-.426*rest+.071*wave(2.25),nod:.31+.27*rest+.067*brake,
      arm:(j,a,L)=>({at:L(add(bike,[.321,j*.22,1.407])),dir:matrix(j*-.083,.3)}),
      foot:(j,L)=>({at:L(add(bike,mix([.172*j*cos(phase)-.069,.14*j,.526+.172*j*sin(phase)],[-.12,.287,.091],j>0?rest:0))),toe:.108*j*sin(phase)})});
@@ -1045,16 +1350,16 @@ function solve(t,clock=t,report=null){
  if(t>=52.76&&t<56.5){
   // The neighbour takes the weight before the child pulls his hands back.
   const reachLight=hold(53.41,54.81,55.33,56.27);
-  actor(2,[17.67,29.49,1.681],.659,0,{bend:.082+.137*reachLight,look:.19+.7*c(55.25,56.33),nod:-.53*reachLight,
+  actor(2,[17.67,29.49,1.681],.659,0,{family:"son",bend:.082+.137*reachLight,look:.19+.7*c(55.25,56.33),nod:-.53*reachLight,
    arm:(j,a)=>j<0?{at:mix(a,[.509,-.046,1.827],reachLight),dir:matrix(.24,1.25-2.08*reachLight)}:null});
   const advance=c(52.65,55.37),d=5.722*advance,meet=c(54.93,55.68),given=c(55.73,56.46);
   const plate=[10.115+d+.082*meet+.181*given,28.35,2.435+.064*meet+.186*given+.009*wave(8.6)*(1-meet)];
-  const gift=actor(0,[9.86,28.35,1.68],.716,0,{carry:true,root:[9.86+d,28.35,1.68],
+  const gift=actor(0,[9.86,28.35,1.68],.716,0,{family:"son",carry:true,root:[9.86+d,28.35,1.68],
    support:.027*meet-.037*given,compression:.032*hit(55.3,5.58),shoulder:j=>.71*meet-.68*given,gait:1-c(54.92,55.41),distance:d,bend:.033+.134*meet-.166*given,look:-.06, nod:.142-.427*c(54.77,55.56)+.163*hit(56.14,8),
    arm:(j,a,L)=>({at:mix(L(add(plate,[-.076,j*.085,-.022])),[.191,.193*j,.927],given),dir:matrix(-j*.3,-.127)})});
   gift.prop(gift.rest([.356,0,1.024]),plate);
-  const taking=c(54.97,55.72);
-  actor(1,[16.32,28.35,1.68],.944,PI,{shoulder:j=>(.67+.12*j)*taking-.41*given,compression:.061*taking-.046*given,roll:-.068*given,bend:.052+.319*taking-.21*given,look:.04,nod:.12+.281*meet-.19*given,
+  const taking=c(54.97,55.72),load=hit(55.84,7.74);
+  actor(1,[16.32,28.35,1.68],.944,PI,{family:"mother",shoulder:j=>(.67+.12*j)*taking-.41*given+.21*load,compression:.061*taking-.046*given+.027*load,roll:-.068*given,bend:.052+.319*taking-.21*given,look:.04,nod:.12+.281*meet-.19*given+.078*hit(56.01,5.27),
    arm:(j,a,L)=>({at:mix(a,L(add(plate,[.073,-.084*j,-.017])),taking),dir:matrix(-j*.45,-.15)})});
  }
  if(t>=56.5&&t<75){
@@ -1081,14 +1386,14 @@ function solve(t,clock=t,report=null){
    const nodToBoy=Math.exp(-(((sec-58.41)*6.1)**2));
    const sx=before?.207*c(56.6,57.68):.256;
    const bend=before?hold(56.62,57.67,57.96,58.71):hold(71.65,72.92,73.12,73.91);
-   actor(0,[-9.17,4.77,1.808],.665,1.61,{sit:true,root:[-9.17-sx,4.77,1.808],
+   actor(0,[-9.17,4.77,1.808],.665,1.61,{family:"son",sit:true,root:[-9.17-sx,4.77,1.808],
     dua:childPrayer,shoulder:j=>j>0?.56*bend:0,support:.041*bend-.023*watching,
     bend:.111+.278*bend+.042*childPrayer-.056*cheer,tilt:.154*bend-.079*watching,twist:.432*bend+.126*watching,
     roll:.082*acknowledge+.097*cheer,
     look:before?.66+.85*c(57.9,58.61):.38+.872*hand+.871*watching-.35*childPrayer,
     nod:before?.33-.39*letGo:.17-.641*hand-.142*watching+.154*childPrayer+.105*notice,
-    arm:(j,a,L)=>j>0?{at:mix(L(add(before?cup:fruit,before?[.061,-.057,.117]:[.035,-.036,-.042])),a,before?letGo:Math.max(rest,1-on(82.67,83.19))),dir:matrix(.673,.031-.234*hand+.222*rest,.31*bend)}:null});
-   actor(2,[-10.2,6.44,1.808],.946,-1.52,{sit:true,dua:span(75.12,76.17,80.83,81.59),twist:.22-.16*together-.148*acknowledge-.104*follow,look:before?.71-.617*on(57.53,58.11)+.58*on(58.47,58.99):.4+.095*wave(1.92)-.367*together-.289*follow,
+    arm:(j,a,L)=>j>0?{at:mix(L(add(before?cup:fruit,before?[.061,-.057,.117]:[.035,-.036,-.042])),a,before?letGo:Math.max(rest,1-on(82.67,83.19))),dir:before?matrix(.673,.031-.234*hand+.222*rest,.31*bend):matrix(.724,-.363+.838*rest,-2.73+2.42*rest)}:null});
+   actor(2,[-10.2,6.44,1.808],.946,-1.52,{family:"mother",sit:true,dua:span(75.12,76.17,80.83,81.59),twist:.22-.16*together-.148*acknowledge-.104*follow,look:before?.71-.617*on(57.53,58.11)+.58*on(58.47,58.99):.4+.095*wave(1.92)-.367*together-.289*follow,
      roll:-.127*acknowledge+.067*cheer,
      bend:.14+.042*wave(1.67)+.074*acknowledge,nod:.191+.057*wave(2.19)+.199*together+.194*nodToBoy-.082*cheer,
      arm:(j,a)=>j<0?{at:mix(a,[.531,-.072,.217],span(83.07,84.01,84.38,85.2)),dir:matrix(.15,.21)}:null});
@@ -1097,11 +1402,11 @@ function solve(t,clock=t,report=null){
    const reach=c(72.32,73.067),reply=on(82.01,82.37)-on(82.39,82.74);
    const close=c(73.15,74.16);
    const fingers=mix([-.053,-.011,-.045],[.036,-.047,-.079],close);
-   actor(1,[-10.2,4.77,1.808],1.02,1.57,{sit:true,dua:together,look:-1.058+.24*receive+.946*together+.429*notice,
+   actor(1,[-10.2,4.77,1.808],1.02,1.57,{family:"father",sit:true,dua:together,look:-1.058+.24*receive+.946*together+.429*notice,
      shoulder:j=>j<0?.99*cupReach+.64*reach*(1-receive):0,support:-.042*cupReach,
      twist:-.386+.317*together-.228*cupReach,
      bend:.211+.096*reach-.237*receive+.308*cupReach,nod:.452+.108*hit(73.28,5)-.217*receive+.157*reply-.211*on(82.35,82.71)*(1-on(82.98,83.67)),roll:-.071*hand-.067*reply,
-     arm:(j,a,L)=>j<0?{at:mix(mix(a,L(add(cup,[-.027,-.078,.135])),cupReach),L(add(fruit,fingers)),reach),dir:matrix(-.848+1.49*close+.47*cupReach,-.221-.741*close+.26*lower+.81*cupReach,-.63*close+.29*cupReach)}:null});
+     arm:(j,a,L)=>j<0?{at:mix(mix(a,L(add(cup,[-.027,-.078,.135])),cupReach),L(add(fruit,fingers)),reach),dir:matrix(-1.29+1.94*close+1.43*cupReach,-.43-.547*close+.42*lower+.941*cupReach,-2.318+.745*close+2.62*cupReach)}:null});
   }
  }
  if(t>=59&&t<71.5){
@@ -1123,6 +1428,9 @@ function solve(t,clock=t,report=null){
   const sprint=on(70.14,71.27),liftOff=impulse(70.45,11)+impulse(70.73,11)+.68*impulse(70.99,12);
   const catchWeight=impulse(71.32,5.65),squeeze=impulse(71.9,3.82);
   const cuddle=span(70.99,71.42,72.43,72.93), nest=span(71.04,71.5,72.53,73.04);
+  const recoil=impulse(71.565,6.036),breatheOut=span(71.57,71.94,72.46,72.83);
+  const reachLeft=span(70.86,71.30,72.59,73.02),reachRight=span(70.992,71.49,72.32,72.81);
+  const pivotHead=span(71.1,71.43,72.3,72.85);
   const turnBoy=on(72.72,73.42),turnDad=on(72.72,73.48);
   const run=1.042*on(73.2,74.55),mom=1.68*on(72.65,74.72),walk=1.001*on(73.21,74.75);
   const echo=hit(65.39,12.26),lift=hold(64.69,65.18,65.53,65.96);
@@ -1131,11 +1439,11 @@ function solve(t,clock=t,report=null){
   const open=span(70.32,70.88,71.14,71.51);
   const bob=sin(6*PI*dock)*span(68.13,68.32,69.53,69.75);
   const boyX=-12.462+1.231*dock-.144*sprint-.008*nest+.24*turnBoy;
-  const boyY=-5.44+1.097*dock-1.14*sprint-.025*nest-.027*catchWeight+run;
-  const child=actor(0,[-11.78,-5.44,.833],.65,-.83,{face:-.83-.963*dock-.196*sprint-2.724*turnBoy,
+  const boyY=-5.44+1.097*dock-1.14*sprint-.025*nest-.027*catchWeight+.018*recoil-.018*breatheOut+run;
+  const child=actor(0,[-11.78,-5.44,.833],.65,-.83,{family:"son",face:-.83-.963*dock-.196*sprint-2.724*turnBoy,
    root:[boyX,boyY,.83+.018*liftOff],gait:.3*rush+.56*on(73.33,73.81),distance:1.16*sprint+run,
-   compression:.063*ready+.032*abs(bob)+.046*rush-.026*liftOff+.096*catchWeight+.033*nest,
-   support:.046*bob+.028*nest-.042*turnBoy,shoulder:j=>.82*open+.62*cuddle,
+   compression:.063*ready+.032*abs(bob)+.046*rush-.026*liftOff+.096*catchWeight+.033*nest-.022*recoil+.019*breatheOut,
+   support:.046*bob+.028*nest-.042*turnBoy-.045*lift-.038*greet,shoulder:j=>.82*open+.62*(j>0?reachLeft:reachRight)+j*.127*catchWeight,
    foot:(j,L)=>{
     if(sec<68.13)return;
     const start=[-12.462+sin(.83)*j*.0637,-5.44+cos(.83)*j*.0637,.8885];
@@ -1154,35 +1462,50 @@ function solve(t,clock=t,report=null){
    },
    look:.092*wave(2.05)-.128*recognize+.107*side-.47*hit(65.328,5.14)-.54*turnBoy*(1-on(73.4,73.9)),
    nod:.034-.213*recognize+.433*echo-.238*side+.131*nest+.104*catchWeight+.076*ready,
-   bend:.123+.169*echo-.078*recognize+.161*ready+.165*rush+.056*catchWeight,
-   roll:-.177*nest,twist:.14*greet-.121*nest+.087*bob,
+   bend:.123+.169*echo-.078*recognize+.097*lift+.161*ready+.165*rush+.056*catchWeight,
+   roll:-.177*nest-.079*pivotHead+.06*recoil,twist:.14*greet-.121*nest+.087*bob-.093*lift+.105*reachLeft-.078*reachRight,
    arm:(j,a,L)=>{
     if(sec>=69.75){
       const lead=span(70.05,70.31,70.6,70.87);
       const waiting=add(a,[j*.134*lead,0,.102*lead]);
-      const palms=mix(mix(waiting,[.29,j*.56,1.341+.064*j],open),[.597+.04*squeeze,j*.319,1.27+.069*j+.041*catchWeight],cuddle);
+      const clasp=j>0?reachLeft:reachRight;
+      const palms=mix(mix(waiting,[.29,j*.54,1.341+.064*j],open),[.593+.036*squeeze,j*(.31-.051*breatheOut),1.272+.083*j+.041*catchWeight-.047*breatheOut],clasp);
       return {at:palms,dir:matrix(-j*(.46+.47*cuddle),1.11-1.42*Math.max(open,cuddle),-.55*j*open)};
     }
-    if(j<0)return {at:mix(a,L([-12.582,-5.674,1.597-.158*echo]),lift),dir:matrix(-1.356,1.24-1.11*lift+.153*echo,.05)};
-    return {at:mix(a,[.191,.46+.175*wave(9.8),1.717+.105*wave(4.9)],greet),dir:matrix(.247,1.22-2.55*greet)};
+    if(j<0)return {at:mix(a,L([-12.582,-5.674,1.597-.147*echo]),lift),dir:matrix(-.17-1.186*lift,1.24-1.11*lift+.153*echo,.05+.46*(1-lift))};
+    // Two eager sweeps, a shorter third one and a soft stop before the run.
+    const beat=9.61*(sec-66.19)-.65*on(67.22,68.03);
+    const energy=1-.45*on(67.28,68.16);
+    const wrist=mix(add(a,[.043*lift,.041*lift,.036*lift]),[.195+.034*cos(beat+.45),.424+.17*energy*sin(beat),1.71+.068*energy*cos(beat*.5)+.038*sin(beat-.31)],greet);
+    return {at:wrist,dir:matrix(.247-.29*lift,1.22-2.55*greet-.144*lift,-.92+.638*greet+.382*energy*sin(beat-.58)*greet)};
    }});
   const watch=span(68.21,69.17,70.21,71.53);
-  actor(2,[-12.24,-4.33,.836],.941,-1.04,{face:-1.04+2.634*on(72.33,73.12),
+  // She gathers the edge of her orna at the collarbone, glances down
+  // as he taps the post, then lets her arm fall. The second lift follows
+  // the child's arrival. The hand moves across the chest before settling.
+  const gather=hold(64.49,65.51,66.96,68.09)+span(70.72,71.45,72.32,72.86);
+  const restOnHip=hold(61.88,63.39,66.49,68.27)+span(69.43,70.77,72.4,73.19);
+  actor(2,[-12.24,-4.33,.836],.941,-1.04,{family:"mother",face:-1.04+2.634*on(72.33,73.12),
    root:[-12.24,-4.33+mom,.832],gait:on(72.59,73.13),distance:mom,
-   support:-.043*watch+.045*nest,shoulder:j=>j>0?.34*nest:0,
+   support:-.043*watch+.045*nest-.035*restOnHip,shoulder:j=>j>0?.24*nest+.53*gather:0,
    look:-.26+.293*recognize+.62*watch-.27*side+.462*on(72.02,72.49)-.462*on(73.03,73.65),
    nod:.178+.129*nest+.219*hit(65.44,1.8)+.115*impulse(72.14,4.7),
    bend:.046+.091*nest+.085*hit(65.53,1.77),roll:.091*nest,twist:.176*watch,
-   arm:(j,a)=>j>0?{at:mix(a,[.174,.307,1.216],hold(64.43,65.78,66.5,68.19)+span(70.76,71.49,72.03,72.67))}:null});
+   arm:(j,a,L,W,head,S,rib)=>{
+    if(j<0)return {at:add(a,[.063*restOnHip,-.012*restOnHip,.024*restOnHip]),dir:matrix(.094,1.19-.189*restOnHip,.78)};
+    const home=rib.at([.17,.126-.035*breatheOut,1.22+.036*breatheOut-.014*hit(66.56,5)]);
+    const palm=add(mix(a,home,gather),[.142*sin(PI*gather),.04*sin(PI*gather),.01*sin(PI*gather)]);
+    return {at:palm,dir:matrix(-.43-1.125*gather,1.175-1.904*gather,-.69-.774*gather),pole:[-.46,.52,-1.31]};
+   }});
   if(t>=69.75){
    // The front leg takes his weight first. He opens his arms on the last
    // child footfall and yields at the knees before the hand pats the back.
    const readyArms=span(70.47,71.06,71.19,71.64),pat=on(71.81,72.09)-on(72.15,72.43);
    const root=[-11.75+.039*side-.077*turnDad,-7.499+1.549*rise+walk-.042*catchWeight,.404+.425*rise+.038*sin(PI*rise)];
-   actor(1,[-11.75,-5.95,.832],1.02,1.7,{face:1.7-.187*rise-.463*side+.056*turnDad,root,distance:walk,gait:.52*on(73.29,73.78),
-    support:.071*sin(tau*rise)-.011*side+.024*catchWeight,
-    compression:.061*sin(PI*rise)+.046*readyArms+.127*nest+.081*catchWeight+.022*squeeze,
-    shoulder:j=>.68*readyArms+.76*nest+(j>0?.29*pat:0),
+   actor(1,[-11.75,-5.95,.832],1.02,1.7,{family:"father",face:1.7-.187*rise-.463*side+.056*turnDad,root,distance:walk,gait:.52*on(73.29,73.78),
+    support:.071*sin(tau*rise)-.011*side+.024*catchWeight-.027*recoil+.018*breatheOut,
+    compression:.061*sin(PI*rise)+.046*readyArms+.127*nest+.081*catchWeight+.022*squeeze-.034*recoil+.016*breatheOut,
+    shoulder:j=>.68*readyArms+.76*nest+(j>0?.29*pat:.186*catchWeight),
     tilt:.115*sin(tau*rise)+.067*nest,bend:.101+.28*sin(PI*rise)+.342*nest+.106*side+.036*squeeze,
     look:-.394*side-.213*turnDad+.36*turnDad*(1-on(73.49,73.9)),
     nod:.27+.299*side+.104*nest+.099*impulse(71.52,4.92),roll:-.11*nest,
@@ -1198,8 +1521,8 @@ function solve(t,clock=t,report=null){
      let hand=mix(a,[.321,.527*j,1.151],sin(PI*rise));
      hand=mix(hand,[.421,.485*j,1.024],readyArms);
      // Track the moving back. The right hand remains in contact during the pat.
-     const back=child.chest([-.098-.034*pat,-j*(.217-.026*squeeze),1.221+.052*j+(j===1?.227*pat:0)]);
-     hand=mix(hand,L(back),nest);
+     const back=child.chest([-.104-(j===1?.054*pat:0),-j*(.215-.021*squeeze),1.221+.052*j+(j===1?.210*pat:-.018*breatheOut)]);
+     hand=mix(hand,L(back),j>0?span(71.11,71.54,72.48,72.99):span(70.99,71.42,72.58,73.13));
      return {at:hand,dir:matrix(-j*(.48*readyArms+1.36*nest),1.136-.853*nest-.82*readyArms,-.24*j*nest),pole:[-.55,.71*j,-.718]};
     }});
   }
@@ -1212,9 +1535,9 @@ function solve(t,clock=t,report=null){
   const tip=[5.24+.746*(whole+lift),6.30,2.401+.072*sin(PI*lift)];
   const leanStick=.295*sin(PI*(lift-(u-whole)));
   const wrist=add(tip,[.846*sin(leanStick)-.048,.031,.846*cos(leanStick)+.024]);
-  const elder=actor(1,[5.01,6.63,2.401],.938,0,{
+  const elder=actor(1,[5.01,6.63,2.401],.938,0,{family:"father",
     root:[5.01+d,6.63,2.401],distance:d*1.534,gait:.647*(1-on(90.414,91.235)),
-    bend:.251+.035*cos(tau*u),tilt:.052*cos(tau*u+.48),face:1.45*on(90.63,91.75),
+    support:-.042*cos(tau*u+.32),compression:.023*(1-cos(tau*u)),shoulder:j=>j<0?.38*cos(tau*u+.41):0,bend:.251+.035*cos(tau*u),tilt:.052*cos(tau*u+.48),face:1.45*on(90.63,91.75),
     look:.15+.46*on(88.77,90.17)-.42*on(90.42,91.78),nod:.281+.051*sin(tau*u),
     arm:(j,a,L)=>j<0?{at:L(wrist),dir:matrix(-.05,.234)}:{at:mix(a,[.18,.251,.861],.39)}});
   elder.prop([5.24,6.30,2.401],tip,lean(leanStick));
@@ -1236,66 +1559,35 @@ return {pose,packet};
 
 // river.mjs
 const module_river=(()=>{
+const {restoreMesh}=module_mesh;
 const {asset}=module_assets;
 const {sceneBatches}=module_visibility;
 const {pose}=module_rig;
 const {uniforms,weather}=module_view;
 // A single indexed mesh shares the native film's attribute layout, camera and GLSL.
-const yieldPaint=()=>new Promise(r=>setTimeout(r,0));
 async function resource(path){
  const r=await fetch(new URL(asset(path),import.meta.url));
  if(!r.ok)throw Error(path+' unavailable');
  return r;
 }
-async function openMesh(emit){
+async function openMesh(){
  const r=await resource('island.dat');
- const rawTotal=+(r.headers.get('content-length')||0);
- const encoded=!!r.headers.get('content-encoding');
- // Stream straight into DecompressionStream so mobile never holds two copies,
- // while reporting exact download progress to the loading bar.
- if(r.body && typeof DecompressionStream!=='undefined' && !encoded){
-  const reader=r.body.getReader();
-  let loaded=0,lastTick=0;
-  const metered=new ReadableStream({
-   async pull(controller){
-    const {done,value}=await reader.read();
-    if(done){
-     emit({stage:'decompress',progress:0.70,loaded,total:rawTotal||loaded,label:'Unfolding riverbanks & rooftops…'});
-     controller.close();
-     return;
-    }
-    loaded+=value.byteLength;
-    const now=typeof performance!=='undefined'?performance.now():Date.now();
-    if(now-lastTick>60||(rawTotal&&loaded>=rawTotal)){
-     lastTick=now;
-     const frac=rawTotal?Math.min(1,loaded/rawTotal):Math.min(0.95,loaded/25000000);
-     emit({stage:'download',progress:0.08+frac*0.60,loaded,total:rawTotal,label:'Gathering the miniature village…'});
-    }
-    controller.enqueue(value);
-   },
-   cancel(reason){return reader.cancel(reason);}
-  });
-  return new Response(metered.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+ // Avoid keeping a second copy of the compressed mesh on mobile.
+ if(r.body && typeof DecompressionStream!=='undefined' && !r.headers.get('content-encoding')){
+  return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
  }
  const data=await r.arrayBuffer();
- emit({stage:'decompress',progress:0.72,loaded:data.byteLength,total:rawTotal||data.byteLength,label:'Unfolding riverbanks & rooftops…'});
  if(new DataView(data).getUint16(0,true)!==0x8b1f)return data;
  return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
-const PRESETS={
- high:{budgetDesktop:2520000,budgetSmall:1200000,dprScale:1.2,dprCap:2.15,coarseDrag:false,alwaysCoarse:false,moveDelta:0.4,reflDrag:0.065,reflIdle:0.065,reflSmall:0.125,reflMoveGap:0},
- medium:{budgetDesktop:1350000,budgetSmall:800000,dprScale:1.0,dprCap:1.5,coarseDrag:true,alwaysCoarse:false,moveDelta:1.2,reflDrag:0.16,reflIdle:0.10,reflSmall:0.18,reflMoveGap:0.06},
- low:{budgetDesktop:780000,budgetSmall:520000,dprScale:1.0,dprCap:1.0,coarseDrag:true,alwaysCoarse:true,moveDelta:2.5,reflDrag:0.28,reflIdle:0.18,reflSmall:0.28,reflMoveGap:0.14}
-};
-async function openWorld(canvas,onProgress,initialQuality='high'){
- const emit=info=>{if(onProgress)try{onProgress(info);}catch{}};
- let quality=PRESETS[initialQuality]?initialQuality:'high';
- let preset=PRESETS[quality];
- emit({stage:'shaders',progress:0.03,loaded:0,total:0,label:'Preparing moonlight shaders…'});
- const g=canvas.getContext('webgl2',{antialias:false,alpha:false,preserveDrawingBuffer:false,depth:true,powerPreference:'high-performance'});
+async function openWorld(canvas){
+ const g=canvas.getContext('webgl2',{antialias:false,alpha:false,preserveDrawingBuffer:true,depth:true,powerPreference:'high-performance'});
  if(!g)throw Error('WebGL 2 unavailable');
  const shaders=['base.glsl','land.vert','land.frag','sky.frag','post.frag','quad.vert','river.vert','river.frag'];
- const program=(s,a,b)=>{
+ const [bin,...s]=await Promise.all([openMesh().then(restoreMesh),...shaders.map(async p=>(await resource(p)).text())]);
+ const [magic,n,count,coarse]=new Uint32Array(bin,0,4);
+ if(magic!==0x4e4f4449||bin.byteLength!==16+20*n+count*4)throw Error('Incomplete model');
+ const program=(a,b)=>{
   const obj=g.createProgram();
   for(let i of [a,b]){
    const sh=g.createShader(i===a?g.VERTEX_SHADER:g.FRAGMENT_SHADER);
@@ -1307,25 +1599,8 @@ async function openWorld(canvas,onProgress,initialQuality='high'){
   if(!g.getProgramParameter(obj,g.LINK_STATUS))throw Error(g.getProgramInfoLog(obj));
   return {obj,rig:a===1?g.getUniformLocation(obj,'rig[0]'):null,arr:g.getUniformLocation(obj,'a[0]'),size:g.getUniformLocation(obj,'size')};
  };
- // Fetch and compile shaders immediately while island.dat streams in parallel.
- const shaderWork=Promise.all(shaders.map(async p=>(await resource(p)).text())).then(s=>{
-  emit({stage:'shaders',progress:0.08,loaded:0,total:0,label:'Gathering the miniature village…'});
-  return {
-   land:program(s,1,2),
-   sky:program(s,5,3),
-   post:program(s,5,4),
-   water:program(s,6,7)
-  };
- });
- const meshWork=openMesh(emit);
- const [{land,sky,post,water},bin]=await Promise.all([shaderWork,meshWork]);
- const [magic,n,count,coarse]=new Uint32Array(bin,0,4);
- if(magic!==0x4e4f4449||bin.byteLength!==16+20*n+count*4)throw Error('Incomplete model');
- emit({stage:'batches',progress:0.84,loaded:0,total:0,label:'Arranging lanterns, boats & trees…'});
- await yieldPaint();
+ const land=program(1,2),sky=program(5,3),post=program(5,4),water=program(6,7);
  const visible=sceneBatches(bin);
- emit({stage:'upload',progress:0.93,loaded:0,total:0,label:'Lighting the first lamps…'});
- await yieldPaint();
  const mesh=g.createVertexArray();g.bindVertexArray(mesh);
  const verts=g.createBuffer(),indices=g.createBuffer();
  g.bindBuffer(g.ARRAY_BUFFER,verts);g.bufferData(g.ARRAY_BUFFER,new Uint8Array(bin,16,n*20),g.STATIC_DRAW);
@@ -1368,8 +1643,7 @@ async function openWorld(canvas,onProgress,initialQuality='high'){
  const software=debug&&/swiftshader|llvmpipe|software/i.test(g.getParameter(debug.UNMASKED_RENDERER_WEBGL));
  const resize=()=>{
   let w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight;
-  const budget=small?preset.budgetSmall:preset.budgetDesktop;
-  const d=Math.min(Math.sqrt(budget/(w*h))*speed,Math.min(preset.dprCap,(devicePixelRatio||1)*preset.dprScale));
+  const d=Math.min(Math.sqrt((small?1200000:2520000)/(w*h))*speed,Math.min(2.15,devicePixelRatio*1.2));
   W=canvas.width=Math.max(1,Math.round(w*d));H=canvas.height=Math.max(1,Math.round(h*d));
   scene.set(W,H);river.set(Math.max(2,W>>1),Math.max(2,H>>1));lastReflection=-100;
  };
@@ -1394,25 +1668,18 @@ async function openWorld(canvas,onProgress,initialQuality='high'){
    visible(data,n,flipped,(length,offset)=>g.drawElements(g.TRIANGLES,length,g.UNSIGNED_INT,offset*4));
    g.bindVertexArray(null);
   };
-  const move=prev.length===0||view.some((x,i)=>Math.abs(prev[i]-x)>preset.moveDelta);
-  const reflGap=small?preset.reflSmall:(dragging?preset.reflDrag:preset.reflIdle);
-  if(prev.length===0||(move&&motion-lastReflection>=preset.reflMoveGap)||motion-lastReflection>reflGap||lastReflection>motion){
+  const move=prev.length===0||view.some((x,i)=>Math.abs(prev[i]-x)>.4);
+  if(move||motion-lastReflection>(small?.125:.065)||lastReflection>motion){
    river.start();draw(coarse,true);lastReflection=motion;prev=[...view];
   }
   scene.start();g.disable(g.DEPTH_TEST);use(sky);g.drawArrays(g.TRIANGLES,0,3);
-  const useCoarse=preset.alwaysCoarse||software||(dragging&&(small||preset.coarseDrag));
-  draw(useCoarse?coarse:count);
+  draw((dragging&&small)||software?coarse:count);
   river.sample();use(water);g.drawArrays(g.TRIANGLES,0,6);
   g.bindFramebuffer(g.FRAMEBUFFER,null);g.viewport(0,0,W,H);
   g.disable(g.DEPTH_TEST);scene.sample();use(post);g.drawArrays(g.TRIANGLES,0,3);
   if(frames++===0&&g.getError()!==g.NO_ERROR)throw Error('Driver error');
  };
- const setQuality=next=>{
-  if(!PRESETS[next])return;
-  quality=next;preset=PRESETS[next];speed=software?.68:1;prev=[];lastReflection=-100;dirty=true;
- };
- emit({stage:'ready',progress:1,loaded:0,total:0,label:'Village ready'});
- return {render,software,setQuality,getQuality:()=>quality,resize:()=>{dirty=true;},reduce:()=>{if(quality!=='high'&&speed>.62){speed=Math.max(.62,speed*.82);dirty=true;}},dispose(){
+ return {render,software,resize:()=>{dirty=true;},reduce:()=>{if(speed>.68){speed*=.78;dirty=true;}},dispose(){
    obs.disconnect();scene.clear();river.clear();
    for(const p of [land,sky,post,water])g.deleteProgram(p.obj);
    g.deleteBuffer(verts);g.deleteBuffer(indices);g.deleteVertexArray(mesh);
@@ -1467,21 +1734,23 @@ return {chapters,phaseForFilm,focusPose};
 
 // studio.mjs
 const module_studio=(()=>{
-const {asset}=module_assets;
+const {asset,filmAsset}=module_assets;
 const {projectPlaces,previewCamera,landmarks}=module_places;
 const {soundscape,locationTrack}=module_ambience;
+const {createTransport}=module_transport;
 const {travel}=module_travel;
+const {visitsPlayer}=module_visits;
 const {openWorld}=module_river;
-const {home,view,duration,cutIn}=module_view;
+const {home,view,duration,cutIn,runTime}=module_view;
 const {upright}=module_portrait;
 const {chapters,phaseForFilm,focusPose}=module_chapters;
-const $=id=>document.getElementById(id), body=document.body,stage=$('stage'),bed=$('ambience');
+const $=id=>document.getElementById(id), body=document.body,stage=$('stage'),movie=$('movie'),slider=$('seek'),bed=$('ambience');
 const clamp=(x,l,h)=>Math.min(h,Math.max(l,x));
 const icon=(btn,id,label)=>{btn.querySelector('use').setAttribute('href','#'+id);btn.setAttribute('aria-label',label);btn.title=label;};
 const phases=chapters.map(c=>[c.name,c.time]);
 const evening=chapters[0].time;
 let sceneStart=0,playMoment=false,ride=null;
-const visits={begin:()=>{},stop:()=>{},dispose:()=>{}};
+const visits=visitsPlayer($('visit'),f=>requestAnimationFrame(f),id=>cancelAnimationFrame(id));
 function release(){
  freeOrbit();
  if(ride){
@@ -1518,18 +1787,32 @@ function notify(text,ms=2800){
  clearTimeout(noteTimer);$('note').textContent=text;
  if(text&&ms>0)noteTimer=setTimeout(()=>notify(''),ms);
 }
-const transport={
- select:()=>{},time:()=>0,running:()=>false,pause:()=>{},dispose:()=>{},seek:()=>{}
-};
+const transport=createTransport(movie,{
+ duration:runTime,
+ progress(t){
+  $('clock').textContent=clockLabel(t);
+  slider.value=t;
+  slider.setAttribute('aria-valuetext',Math.floor(t)+' seconds');
+  slider.style.setProperty('--fill',(100*t/runTime)+'%');
+ },
+ loading:()=>{if(mode==='film'||following)notify('Loading film…',0);},
+ blocked:()=>{if(following){freeOrbit();notify('Press Live tour to try again.');}else if(mode==='film'){playback();notify('Press play to start the film.');}},
+ failed:()=>{if(following){freeOrbit();notify('The tour could not load. You can still orbit the village.');}else if(mode==='film'){playback();notify('Film could not load. Check your connection and press play.',0);}}
+});
 // The slider, native video and accessible clock use elapsed film seconds.
 // Only the live scene, bookmarks and chapters use the village clock.
 const player={...transport,
  time:()=>transport.time()+cutIn,
  select:(url,t,run)=>transport.select(url,Math.max(0,t-cutIn),run)
 };
-function playback(){}
+function playback(){
+ body.classList.toggle('paused',!player.running());
+ if(!player.running()){clearTimeout(timer);body.classList.remove('quiet');icon($('toggle'),'play','Play');}
+ else {icon($('toggle'),'pause','Pause');chrome();}
+}
 function chrome(){
  body.classList.remove('quiet');clearTimeout(timer);
+ if(mode==='film'&&player.running())timer=setTimeout(()=>{if(mode==='film'&&player.running())body.classList.add('quiet');},2300);
 }
 const ambience=soundscape(bed,()=>document.createElement('audio'),
  f=>requestAnimationFrame(f),id=>cancelAnimationFrame(id),()=>{
@@ -1537,8 +1820,9 @@ const ambience=soundscape(bed,()=>document.createElement('audio'),
  notify('Tap the sound button to try again.');
 });
 function audio(){
+ movie.muted=muted;
  icon($('volume'),muted?'mute':'sound',muted?'Turn sound on':'Mute sound');
- if(muted||following||document.hidden)ambience.stop();
+ if(muted||following||mode==='film'||document.hidden)ambience.stop();
  else ambience.play(locationTrack(mode,phase,hasBookmark&&!playMoment?at:null));
 }
 // A marker belongs to the model and moves with the orbit. Only mount its
@@ -1619,12 +1903,20 @@ function freeOrbit(){
  player.pause();tourState(false);
  at=Math.max(0,Math.min(duration-1/24,player.time()));
  hasBookmark=at>cutIn&&at<duration;
- const toFilm=$('returnLabel');if(toFilm)toFilm.textContent=hasBookmark?'Resume film':'Watch film';
+ $('returnLabel').textContent=hasBookmark?'Resume film':'Watch film';
  phase=phaseForFilm(at);playMoment=false;focused=false;goal=cam.slice();pausedAt=elapsed;
  mark();audio();schedule();
 }
-follow.hidden=true;
-follow.onclick=()=>{};
+follow.onclick=()=>{
+ if(mode!=='explore'||!world||failed)return;
+ if(following){freeOrbit();return;}
+ const start=playMoment?excerpts[phase][0]:hasBookmark&&player.time()<duration-.1?player.time():cutIn;
+ release();clearPlaces();
+ tourState(true);playMoment=false;focused=false;$('returnLabel').textContent='Film view';
+ if(!choice)muted=false;
+ audio();player.select(filmAsset(),start,true);
+ schedule();
+};
 function tourStep(){
  at=clamp(player.time(),0,duration-1/24);
  const next=phaseForFilm(at);
@@ -1637,7 +1929,7 @@ function change(to){
  if(to!=='film'){player.pause();body.classList.remove('quiet');}
  body.dataset.mode=mode=to;
  stage.tabIndex=to==='film'?-1:0;
- if($('centerPlay'))$('centerPlay').tabIndex=to==='film'?0:-1;
+ $('centerPlay').tabIndex=to==='film'?0:-1;
  pointers.clear();audio();chrome();notify('');
 }
 function goHome(){
@@ -1715,121 +2007,19 @@ function preview(){
  flatMap();
  $('turn').style.transform='translate('+px+'px,'+py+'px) scale('+flatZoom+')';
 }
-const loader=$('loader'),loaderFill=$('loaderFill'),loaderBar=$('loaderBar'),loaderPct=$('loaderPct'),loaderStage=$('loaderStage'),loaderBytes=$('loaderBytes'),loaderTip=$('loaderTip'),exploreText=$('exploreText');
-const stageOrder=['shaders','download','decompress','batches','upload','ready'];
-const stageTips=[
- 'Lights come on around the pond before Fajr…',
- 'Tip · Tap any glowing ring in the wide view to step closer.',
- 'Follow the turquoise enamel cup from sehri to iftar.',
- 'By the jetty, listen for the boatman’s two knocks and the reply.',
- 'Drag to orbit, scroll to zoom, Shift-drag to drift across the river.',
- 'Every roof, boat, rice grain, and lantern is sculpted in real-time code.'
-];
-let tipIndex=0,tipTimer=0,loadMax=0;
-function startTips(){
- if(tipTimer||!loaderTip)return;
- tipTimer=setInterval(()=>{
-  if(!loader||loader.classList.contains('done'))return stopTips();
-  tipIndex=(tipIndex+1)%stageTips.length;
-  loaderTip.classList.add('fade');
-  setTimeout(()=>{if(loaderTip){loaderTip.textContent=stageTips[tipIndex];loaderTip.classList.remove('fade');}},280);
- },3400);
-}
-function stopTips(){if(tipTimer){clearInterval(tipTimer);tipTimer=0;}}
-function updateLoader(info){
- if(!loader)return;
- const pct=Math.max(loadMax,Math.round(clamp(info.progress||0,0,1)*100));
- loadMax=pct;
- if(loaderFill)loaderFill.style.width=pct+'%';
- if(loaderBar)loaderBar.setAttribute('aria-valuenow',String(pct));
- if(loaderPct)loaderPct.textContent=pct+'%';
- if(loaderStage&&info.label)loaderStage.textContent=info.label;
- if(exploreText&&!ready&&!failed)exploreText.textContent=pct>0&&pct<100?'Loading '+pct+'%':'Explore 3D';
- if(loaderBytes){
-  if(info.stage==='download'&&info.loaded>0){
-   const mb=b=>(b/1048576).toFixed(1);
-   loaderBytes.textContent=info.total>0?mb(info.loaded)+' / '+mb(info.total)+' MB':mb(info.loaded)+' MB';
-  }else if(info.stage==='decompress'||info.stage==='batches'||info.stage==='upload'){
-   loaderBytes.textContent='Almost there';
-  }else loaderBytes.textContent='';
- }
- const idx=stageOrder.indexOf(info.stage);
- const activeStep=info.stage==='shaders'?0:info.stage==='download'||info.stage==='decompress'?1:info.stage==='batches'?2:info.stage==='upload'?3:4;
- [...loader.querySelectorAll('.loader-steps span')].forEach((el,i)=>{
-  el.classList.toggle('done',idx>=0&&i<activeStep);
-  el.classList.toggle('active',idx>=0&&i===activeStep);
- });
- if(info.stage==='ready'){
-  stopTips();
-  if(exploreText)exploreText.textContent='Explore 3D';
-  setTimeout(()=>loader.classList.add('done'),220);
- }
-}
 function fallback(){
  release();
- stopTips();
- if(loader)loader.classList.add('done');
- if(exploreText)exploreText.textContent='Explore 3D';
  if(mode==='explore'&&focused&&playMoment)cam=goal=focusPose(phase,innerWidth/innerHeight<.86);
  failed=true;live=false;ready=true;follow.hidden=true;clearPlaces();
  $('model').classList.remove('ready');
  $('instruction').textContent='Orbit preview · Drag to turn the village';
  if(mode==='explore'){notify('');preview();}
 }
-const savedQuality=(()=>{try{const q=localStorage.getItem('rc_quality');return q==='medium'||q==='low'||q==='high'?q:'high';}catch{return 'high';}})();
-let quality=savedQuality,lagDismissed=false,lagShown=false;
-const qualityLabel=$('qualityLabel'),qualityBtn=$('qualityBtn'),qualityMenu=$('qualityMenu'),lagTip=$('lagTip');
-function syncQualityUI(){
- if(qualityLabel)qualityLabel.textContent=quality[0].toUpperCase()+quality.slice(1);
- document.querySelectorAll('[data-quality]').forEach(el=>{
-  const on=el.dataset.quality===quality;
-  if(el.getAttribute('role')==='menuitemradio')el.setAttribute('aria-checked',String(on));
-  else if(el.hasAttribute('aria-pressed'))el.setAttribute('aria-pressed',String(on));
- });
-}
-function setQuality(q,showNote=true){
- if(q!=='high'&&q!=='medium'&&q!=='low')return;
- quality=q;slow=0;
- try{localStorage.setItem('rc_quality',q);}catch{}
- syncQualityUI();
- if(world){world.setQuality(q);schedule();}
- if(qualityMenu)qualityMenu.hidden=true;
- if(qualityBtn)qualityBtn.setAttribute('aria-expanded','false');
- if(lagTip)lagTip.hidden=true;
- lagShown=false;
- if(showNote){
-  const labels={high:'Graphics set to High (original quality)',medium:'Graphics set to Medium (balanced)',low:'Graphics set to Low (smooth mode)'};
-  notify(labels[q],2600);
- }
-}
-syncQualityUI();
-if(qualityBtn&&qualityMenu){
- qualityBtn.onclick=e=>{
-  e.stopPropagation();
-  const open=qualityMenu.hidden;
-  qualityMenu.hidden=!open;
-  qualityBtn.setAttribute('aria-expanded',String(open));
- };
- document.addEventListener('click',e=>{
-  if(!qualityMenu.hidden&&!qualityMenu.contains(e.target)&&e.target!==qualityBtn){
-   qualityMenu.hidden=true;qualityBtn.setAttribute('aria-expanded','false');
-  }
- });
-}
-document.querySelectorAll('[data-quality]').forEach(el=>{
- el.addEventListener('click',e=>{
-  e.stopPropagation();
-  setQuality(el.dataset.quality);
- });
-});
-if($('lagDismiss'))$('lagDismiss').onclick=()=>{lagDismissed=true;if(lagTip)lagTip.hidden=true;};
 async function prepare(){
  if(world||failed||live)return;live=true;
- startTips();
- updateLoader({stage:'shaders',progress:0.03,loaded:0,total:0,label:'Preparing moonlight shaders…'});
  try{
-  world=await openWorld($('model'),updateLoader,quality);
-  ready=true;follow.hidden=true;
+  world=await openWorld($('model'));
+  ready=true;follow.hidden=false;
   if(mode==='explore')notify('');
   if(world.software&&mode==='home')return;
   schedule();
@@ -1844,21 +2034,7 @@ function draw(now){
  const gap=now-lastFrame;
  const moving=following||!!ride||cam.some((v,i)=>Math.abs(v-goal[i])>.023);
  if(gap<(world.software?82:moving||pointers.size?15:31)){schedule();return;}
- if(gap>55&&gap<760&&!world.software&&++slow%8===0){
-  if(quality==='high'){
-   if(!lagDismissed&&!lagShown&&lagTip&&loader?.classList.contains('done')){
-    lagShown=true;lagTip.hidden=false;
-   }
-  }else if(quality==='medium'){
-   world.reduce();
-   if(!lagDismissed&&!lagShown&&lagTip&&loader?.classList.contains('done')){
-    lagShown=true;$('lagTipText').textContent='Still lagging? Try Low graphics for smoother playback:';
-    lagTip.hidden=false;
-   }
-  }else{
-   world.reduce();
-  }
- }
+ if(gap>85&&gap<760&&!world.software&&++slow%9===0)world.reduce();
  lastFrame=now;
  elapsed+=Math.min(gap*.001,.095);
  let p=cam;
@@ -1905,14 +2081,14 @@ function explore(fromFilm=false){
  const t=fromFilm?player.time():evening;
  if(mode==='explore')return;
  hasBookmark=fromFilm&&t>cutIn&&t<duration;
- const toFilm=$('returnLabel');if(toFilm)toFilm.textContent=hasBookmark?'Resume film':'Watch film';
+ $('returnLabel').textContent=hasBookmark?'Resume film':'Watch film';
  at=t;phase=phaseForFilm(at);playMoment=false;sceneStart=elapsed;pausedAt=elapsed;focused=fromFilm;
  change('explore');
  cam=fromFilm?(innerWidth/innerHeight<.86?upright(t):view(t)):homePose();
 
  goal=cam.slice();mark();flatZoom=1;px=py=0;
  if(failed){preview();return;}
- if(!ready){prepare();}
+ if(!ready){notify('Opening the miniature…',0);prepare();}
  schedule();
 }
 function tilt(dx,dy){
@@ -1940,24 +2116,47 @@ function pan(dx,dy){
  goal[4]=clamp(goal[4]+q*(-dx*Math.sin(d)+dy*Math.cos(d)),-16,36);
  schedule();
 }
-function film(){explore();}
+function film(resume=false){
+ const t=resume?player.time():cutIn;
+ if(!choice)muted=false;
+ change('film');
+ movie.poster=asset(innerWidth/innerHeight<.86?'./tall.webp':'./first.webp');
+ player.select(filmAsset(),t,true);
+ playback();chrome();
+}
 function toggle(){if(!player.running())film(true);else{player.pause();playback();}}
 $('about').onclick=()=>$('credits').showModal();
 $('credits').onclick=e=>{if(e.target===$('credits'))$('credits').close();};
 $('dismiss').onclick=()=>$('credits').close();
-if($('creditExplore'))$('creditExplore').onclick=()=>{$('credits').close();explore();};
+$('creditPlay').onclick=()=>{$('credits').close();film();};
+// The submit button can open the film directly even on a very slow first
+// connection. Intercept in the original user gesture once the controls exist.
+$('directFilm').onsubmit=e=>{e.preventDefault();film();};
+$('toFilm').onclick=()=>film(hasBookmark||following);
 $('explore').disabled=false;
-$('explore').onclick=()=>explore();
+$('centerPlay').onclick=toggle;
+$('explore').onclick=()=>explore();$('takeOver').onclick=()=>explore(true);
 $('brand').onclick=$('exit').onclick=goHome;
 $('volume').onclick=()=>{choice=true;muted=!muted;audio();};
 $('fullscreen').onclick=async()=>{
- try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else throw Error('No fullscreen');}
+ try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else if(movie.webkitEnterFullscreen){if(mode!=='film')film();movie.webkitEnterFullscreen();}else throw Error('No fullscreen');}
  catch{notify('Full screen unavailable in this browser.');}
 };
 document.addEventListener('fullscreenchange',()=>icon($('fullscreen'),document.fullscreenElement?'collapse':'full',document.fullscreenElement?'Leave fullscreen':'Enter fullscreen'));
 $('in').onclick=()=>zoom(1.29);$('out').onclick=()=>zoom(1/1.29);
 $('resetView').onclick=()=>resetCam(false);
-if($('toggle'))$('toggle').onclick=toggle;
+$('toggle').onclick=toggle;
+movie.addEventListener('play',playback);movie.addEventListener('pause',playback);
+let wokeOnTouch=false;
+movie.addEventListener('pointerdown',e=>{wokeOnTouch=e.pointerType==='touch'&&body.classList.contains('quiet');});
+movie.addEventListener('click',()=>{if(wokeOnTouch||body.classList.contains('quiet'))chrome();else toggle();wokeOnTouch=false;});
+document.addEventListener('focusin',()=>{if(mode==='film')chrome();});
+movie.addEventListener('loadeddata',()=>{if(!player.running()&&mode==='film')notify('');});
+movie.addEventListener('seeked',()=>{if(mode==='film')notify('');});
+movie.addEventListener('waiting',()=>{if(mode==='film'||following)notify('Loading film…',0);});
+movie.addEventListener('playing',()=>notify(''));
+movie.addEventListener('ended',()=>{if(following){freeOrbit();hasBookmark=false;$('returnLabel').textContent='Watch film';return;}$('watchText').textContent='Replay film';goHome();});
+slider.oninput=()=>{player.seek(+slider.value);chrome();};
 body.addEventListener('pointermove',e=>{if(mode==='film'&&e.pointerType!=='touch')chrome();});
 stage.addEventListener('pointerdown',e=>{
  if(mode==='film')return;
@@ -1994,7 +2193,7 @@ document.addEventListener('keydown',e=>{
  const k=e.key;
  if(k==='Escape'){goHome();return;}
  if(e.target.matches('button,input'))return;
- if(k===' '){e.preventDefault();if(mode==='home')explore();return;}
+ if(k===' '){e.preventDefault();mode==='film'?toggle():film();return;}
  if(k.toLowerCase()==='m')$('volume').click();
  if(k.toLowerCase()==='f')$('fullscreen').click();
  if(mode==='film'){
@@ -2006,12 +2205,11 @@ document.addEventListener('keydown',e=>{
  }
 });
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){ambience.stop();visits.stop();}
- else{audio();schedule();}
+ if(document.hidden){suspended=following&&player.running();player.pause();ambience.stop();visits.stop();}
+ else{if(following&&suspended)player.select(filmAsset(),player.time(),true);suspended=false;audio();schedule();}
 });
 window.addEventListener('resize',()=>{world?.resize();if(mode==='home')cam=homePose();else if(mode==='explore'&&playMoment&&focused)resetCam(true);if(failed)preview();schedule();});
-window.addEventListener('pagehide',e=>{stopTips();ambience.stop();visits.stop();if(!e.persisted){cancelAnimationFrame(raf);player.dispose();visits.dispose();world?.dispose();}});
-if(!navigator.connection?.saveData)prepare();
-else if(loader)loader.classList.add('done');
+window.addEventListener('pagehide',e=>{ambience.stop();visits.stop();if(!e.persisted){cancelAnimationFrame(raf);player.dispose();visits.dispose();world?.dispose();}});
+if(!navigator.connection?.saveData&&!reduced.matches&&!matchMedia('(pointer:coarse)').matches)setTimeout(()=>{if(mode==='home'&&!document.hidden)prepare();},1100);
 return {};
 })();
