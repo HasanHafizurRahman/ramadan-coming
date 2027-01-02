@@ -4,5 +4,6 @@ __pycache__/
 *.pyc
 /inputs/
 /output/
+/Review/
 
 .venv/
